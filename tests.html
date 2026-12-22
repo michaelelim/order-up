@@ -17,7 +17,7 @@
 <script>window.addEventListener("error",e=>{document.getElementById("summary").textContent="ERR: "+e.message+" @"+e.lineno+":"+e.colno; var li=document.createElement("li"); li.textContent=(e.error&&e.error.stack)||e.message; document.getElementById("out").appendChild(li)})</script>
 <ul id="out"></ul>
 <script type="module">
-import * as G from './game.js?v=9'
+import * as G from './game.js?v=10'
 
 const out = []
 let failed = 0
@@ -189,6 +189,15 @@ function seat(st, pid, station) {
   st.orders = [{ id: 555, recipeId: 'cheese-ham', recipe: st.level.recipes.find(r => r.id === 'cheese-ham'), customer: '🧑', patienceTotal: 40000, patienceLeft: 40000 }]
   ok(intent(st, me, { type: 'serve', orderId: 555 }).ok, 'serve matching toastie')
   eq(st.phase, 'levelComplete', 'toastie level completes')
+}
+
+// ---------- level 2: more patience per customer ----------
+{
+  const st = makePlaying(1, 1)
+  eq(st.level.patienceSec, 65, 'toastie customers get 65 seconds of patience')
+  ok(st.orders.length >= 1, 'toastie customer spawned')
+  eq(st.orders[0].patienceTotal, 65000, 'toastie order starts with 65s on its patience bar')
+  eq(st.orders[0].patienceLeft, 65000, 'toastie patience is full when the order arrives')
 }
 
 // ---------- level 3: six stations, finish, cooked matching ----------

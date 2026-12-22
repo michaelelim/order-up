@@ -107,7 +107,7 @@ function makeToastieLevel() {
   const cookName = 'Press'
   return {
     id: 'toasties', name: 'Toastie Truck', icon: '🥪', tagline: 'Two fillings, one hot press, no time to sit.',
-    timeSec: 210, quota: 8, maxActive: 4, spawnGapMs: 3200, patienceSec: 44, maxWalkouts: 4,
+    timeSec: 210, quota: 8, maxActive: 4, spawnGapMs: 3200, patienceSec: 65, maxWalkouts: 4,
     washMs: 2000, cookTimeMs: 4200, holdTimeMs: 10500,
     cookName, cookIcon: '♨️', cookVerb: 'Press', cookProgress: 'Pressing', cookedWord: 'Toasted',
     finishName: 'Finish', finishIcon: '🌿', finishVerb: 'Finish',
