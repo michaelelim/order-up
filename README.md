@@ -11,16 +11,17 @@ python3 -m http.server 8765
 
 Open `http://localhost:8765/` on the host screen, click **Open a kitchen**, then scan the QR with a phone (or open the same URL on the phone and type the 6-character room code).
 
-Rules tests live at `http://localhost:8765/tests.html` (113 checks, run in the browser).
+Rules tests live at `http://localhost:8765/tests.html` (151 checks, run in the browser).
 
 ## How a round works
 
 1. Every chef picks a station. Each location has a capacity: Level 1 is one chef per station; later levels open a second Prep/Service slot, a second Oven slot, and a sixth station (Finish).
-2. The minimap at the top of every phone and on the host board shows where each chef is.
+2. The kitchen map at the top of every phone and on the host board is a floorplan of the kitchen: **Cleaning / Washing** top left, **Service Area** top right, a six-cell **Meal Cooking** island in the centre (with the Finish station for pizza), **Storage / Receiving** bottom left and **Food Preparation** bottom right. Every connected chef appears as a coloured marker in the zone where they are standing, with a legend naming everyone.
 3. Tapping a location moves you there. The buttons below change to whatever that station lets you do with your current item.
-4. The pipeline is **Storage → Prep → Cooking → Service** (Level 3 adds **Finish** between Cooking and Service).
-5. Prep and Service use up clean tools (scoops, plates). When they run out, that station is blocked until someone walks to **Cleaning** and washes that station's dirty tools. Washing takes about two seconds and locks the washer in place.
-6. Customers arrive with tickets and a patience bar. A finished dish goes to a matching customer at Service. Fast service earns tips; serving in a row builds a combo bonus. Too many walkouts, or an empty clock, fails the level.
+4. **Passing items:** while holding something, press **Pass**, pick another station that has a chef, and wait. The item stays in your hands until a chef at that station taps **Accept**; they can also **Decline**, or you can **Cancel**. While an offer is open you cannot move, drop, use or replace the item. A chef with full hands or mid-wash cannot accept, and offers expire after 20 seconds. The receiving phone gets a pass card just under the map, a sound and a toast.
+5. The pipeline is **Storage → Prep → Cooking → Service** (Level 3 adds **Finish** between Cooking and Service).
+6. Prep and Service use up clean tools (scoops, plates). When they run out, that station is blocked until someone walks to **Cleaning** and washes that station's dirty tools. Washing takes about two seconds and locks the washer in place.
+7. Customers arrive with tickets and a patience bar. A finished dish goes to a matching customer at Service. Fast service earns tips; serving in a row builds a combo bonus. Too many walkouts, or an empty clock, fails the level.
 
 ## Levels
 
@@ -33,6 +34,7 @@ Rules tests live at `http://localhost:8765/tests.html` (113 checks, run in the b
 ## Rules summary
 
 - Only the host controls Start / Next / Retry / Lobby / Start level. By default the host also plays a chef on the same device; toggle that off in the lobby to referee only.
+- Passes always need the receiving chef's consent. One chef can have one outgoing offer at a time; multiple offers can be waiting for the same station and the first chef there to accept gets the item. Offers are cleared on level start, lobby return, sender disconnect or after 20 seconds.
 - The host tab owns all state and sends snapshots about five times a second while a level runs. Phones only send intents; the host decides what is allowed and sends errors back as toasts.
 - Deadlines are sent as remaining milliseconds, so phone clock skew does not matter.
 - A phone that reloads or wakes from sleep rejoins with the same saved identity and gets a fresh snapshot. Silent phones are treated as offline after 15 s (their station frees up) and removed after 60 s.

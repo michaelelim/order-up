@@ -17,7 +17,7 @@
 <script>window.addEventListener("error",e=>{document.getElementById("summary").textContent="ERR: "+e.message+" @"+e.lineno+":"+e.colno; var li=document.createElement("li"); li.textContent=(e.error&&e.error.stack)||e.message; document.getElementById("out").appendChild(li)})</script>
 <ul id="out"></ul>
 <script type="module">
-import * as G from './game.js'
+import * as G from './game.js?v=5'
 
 const out = []
 let failed = 0
@@ -245,6 +245,57 @@ function seat(st, pid, station) {
   G.tick(st, 600)
   eq(st.phase, 'failed', 'four walkouts fail the level')
   eq(st.results.reason, 'walkouts', 'walkout fail reason')
+}
+
+// ---------- passing items between stations ----------
+{
+  const st = makePlaying(0, 2) // host at storage, guest at prep
+  const h = 'h1', g = 'p1'
+  ok(intent(st, h, { type: 'takeBase', baseId: 'cone' }).ok, 'pass setup: host takes cone')
+  ok(!intent(st, h, { type: 'pass', to: 'storage' }).ok, 'cannot pass to own station')
+  ok(!intent(st, h, { type: 'pass', to: 'service' }).ok, 'cannot pass to a station with no chef')
+  ok(intent(st, h, { type: 'pass', to: 'prep' }).ok, 'host passes cone to prep')
+  eq(st.passes.length, 1, 'one pending pass')
+  eq(st.passes[0].to, 'prep', 'pass destination is prep')
+  const passId = st.passes[0].id
+  ok(!intent(st, h, { type: 'move', station: 'prep' }).ok, 'sender cannot move while pass is pending')
+  ok(!intent(st, h, { type: 'drop' }).ok, 'sender cannot drop while pass is pending')
+  ok(!intent(st, h, { type: 'pass', to: 'prep' }).ok, 'sender cannot start a second pass')
+  const snapBefore = G.makeSnapshot(st)
+  eq(snapBefore.passes.length, 1, 'snapshot includes pending pass')
+  eq(snapBefore.passes[0].item.name, 'Cone', 'snapshot pass has item name')
+  ok(snapBefore.passes[0].left > 0, 'snapshot pass has time left')
+  ok(intent(st, g, { type: 'passAccept', passId }).ok, 'receiver accepts pass')
+  eq(st.players[g].held.base, 'cone', 'receiver holds passed cone')
+  eq(st.players[h].held, null, 'sender hands empty after accept')
+  eq(st.passes.length, 0, 'pass cleared after accept')
+
+  ok(intent(st, h, { type: 'takeBase', baseId: 'cone' }).ok, 'host takes a second cone')
+  ok(intent(st, h, { type: 'pass', to: 'prep' }).ok, 'second pass sent to prep')
+  const id2 = st.passes[0].id
+  ok(!intent(st, g, { type: 'passAccept', passId: id2 }).ok, 'receiver with full hands cannot accept')
+  eq(st.passes.length, 1, 'offer still waits after full-hands rejection')
+  ok(!intent(st, h, { type: 'passAccept', passId: id2 }).ok, 'sender cannot accept own pass')
+  ok(!intent(st, h, { type: 'passDecline', passId: id2 }).ok, 'sender cannot decline own pass')
+  ok(intent(st, g, { type: 'passDecline', passId: id2 }).ok, 'receiver declines pass')
+  eq(st.passes.length, 0, 'pass cleared after decline')
+  ok(!!st.players[h].held, 'sender keeps item after decline')
+
+  ok(intent(st, g, { type: 'move', station: 'service' }).ok, 'receiver moves to service')
+  ok(intent(st, h, { type: 'pass', to: 'service' }).ok, 'pass sent to service')
+  const id3 = st.passes[0].id
+  ok(intent(st, g, { type: 'move', station: 'prep' }).ok, 'receiver leaves the target station')
+  ok(!intent(st, g, { type: 'passAccept', passId: id3 }).ok, 'cannot accept away from target station')
+  ok(intent(st, h, { type: 'passCancel' }).ok, 'sender cancels pending pass')
+  eq(st.passes.length, 0, 'pass cleared after cancel')
+  ok(!!st.players[h].held, 'sender keeps item after cancel')
+
+  ok(intent(st, h, { type: 'pass', to: 'prep' }).ok, 'pass sent before expiry test')
+  eq(st.passes.length, 1, 'pass pending before expiry')
+  advance(st, 20500)
+  eq(st.passes.length, 0, 'pass expires after TTL')
+  eq(st.players[h].held.base, 'cone', 'sender keeps item after expiry')
+  eq(G.makeSnapshot(st).passes.length, 0, 'expired pass gone from snapshot')
 }
 
 // ---------- snapshot ----------

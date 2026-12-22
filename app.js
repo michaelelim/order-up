@@ -1,6 +1,6 @@
 import qrcode from './vendor/qrcode.mjs'
-import { openRoom, genCode, genId, roomUrl, parseJoinPayload } from './net.js'
-import * as G from './game.js'
+import { openRoom, genCode, genId, roomUrl, parseJoinPayload } from './net.js?v=5'
+import * as G from './game.js?v=5'
 
 const app = document.getElementById('app')
 const toastEl = document.getElementById('toast')
@@ -98,6 +98,10 @@ function sfx(type) {
     case 'failed': [400, 330, 260].forEach((f, i) => beep(f, i * 0.16, 0.22, 'triangle')); break
     case 'finished': [523, 659, 784, 1047, 1319].forEach((f, i) => beep(f, i * 0.13, 0.3)); break
     case 'washed': beep(1000, 0, 0.06); beep(1300, 0.07, 0.09); break
+    case 'passSent': beep(600, 0, 0.07); beep(820, 0.07, 0.1); break
+    case 'passAccepted': beep(700, 0, 0.07); beep(1050, 0.07, 0.12); break
+    case 'passDeclined': beep(300, 0, 0.12, 'triangle', 0.045); break
+    case 'passExpired': beep(260, 0, 0.14, 'triangle', 0.04); break
     case 'placed': beep(330, 0, 0.08, 'triangle'); break
     case 'taken': beep(520, 0, 0.07, 'triangle'); break
     case 'washStart': beep(300, 0, 0.1, 'triangle'); break
@@ -254,6 +258,7 @@ function closeScanner() {
 /* ------------------------------------------------------------------ */
 
 function renderHome(prefillCode = '', note = '') {
+  closePassPicker()
   mode = 'home'
   host = null
   guest = null
@@ -460,6 +465,7 @@ window.addEventListener('focus', () => {
 function updateHost(force) {
   if (!host) return
   const snap = G.makeSnapshot(host.state)
+  if (snap.phase !== 'playing') closePassPicker()
   maybeSound(snap)
   const key = 'host-' + snap.phase
   if (ui.viewKey !== key || force) {
@@ -586,23 +592,59 @@ function minimapHTML(snap, myId, big = false) {
   const level = snap.level
   if (!level) return ''
   const players = snap.order.map(id => snap.players[id]).filter(p => p && p.connected)
-  const nodes = level.stations.map(st => {
-    const here = players.filter(p => p.station === st.id)
-    const mine = myId && here.some(p => p.id === myId)
-    const full = here.length >= st.cap
-    const dots = here.map(p => `<span class="mm-dot" style="--c:${p.color}" title="${esc(p.name)}">${esc(initials(p.name))}</span>`).join('')
-    return `
-      <div class="mm-node ${mine ? 'mine' : ''} ${full ? 'full' : ''}" data-station="${st.id}">
-        <div class="mm-head"><span class="mm-ico">${st.icon}</span><span class="mm-name">${esc(st.name)}</span></div>
-        <div class="mm-dots">${dots || '<span class="mm-empty">·</span>'}</div>
-        <span class="mm-cap">${here.length}/${st.cap}</span>
-      </div>`
-  }).join('')
-  const bench = players.filter(p => !p.station || !level.stations.some(s => s.id === p.station))
-  const benchDots = bench.map(p => `<span class="mm-dot" style="--c:${p.color}" title="${esc(p.name)}">${esc(initials(p.name))}</span>`).join('')
+  const stationName = id => level.stations.find(s => s.id === id)?.name || ''
+  const at = id => players.filter(p => p.station === id)
+  const chip = p => `<span class="km-chip ${p.id === myId ? 'mine' : ''}" style="--c:${p.color}" title="${esc(p.name)} · ${esc(stationName(p.station) || 'Bench')}"><i class="km-dot">${esc(initials(p.name))}</i><b>${esc(p.name)}</b></span>`
+  const people = list => list.map(chip).join('')
+  const mapIds = new Set(['cleaning', 'storage', 'service', 'prep', 'cook', 'finish'])
+  const bench = players.filter(p => !p.station || !mapIds.has(p.station) || !stationName(p.station))
+  const cells = new Array(6).fill(null)
+  const cookCells = [0, 2, 1, 3, 4, 5]
+  for (const p of at('cook')) { const i = cookCells.find(c => !cells[c]); if (i != null) cells[i] = p }
+  if (level.stations.some(s => s.id === 'finish')) {
+    for (const p of at('finish')) { const i = [5, 4, 3, 1, 0, 2].find(c => !cells[c]); if (i != null) cells[i] = p }
+  }
+  const fin = (level.finishDefs && level.finishDefs.length) ? level.stations.find(s => s.id === 'finish') : null
+  const cookSub = `${level.cookIcon || '🍳'} ${esc(level.cookName || 'Cooking')}${fin ? ` · ${fin.icon} ${esc(fin.name)}` : ''}`
+  const summary = players.map(p => `${p.name} at ${stationName(p.station) || 'bench'}`).join('; ')
+  const legend = players.length ? `<div class="km-legend">${players.map(p => `
+      <span class="km-legend-item ${p.id === myId ? 'me' : ''}"><i class="km-dot" style="--c:${p.color}">${esc(initials(p.name))}</i><span>${esc(p.name)}${p.id === myId ? ' (you)' : ''}${bench.some(b => b.id === p.id) ? ' · bench' : ''}</span></span>`).join('')}</div>` : ''
   return `
-    <div class="mm-grid ${big ? 'big' : ''} cols-${Math.min(level.stations.length, 3)}">${nodes}</div>
-    ${bench.length ? `<div class="mm-bench"><span class="mm-bench-label">Bench</span>${benchDots}</div>` : ''}`
+  <div class="kitchen-map ${big ? 'big' : ''}" role="img" aria-label="Kitchen map: ${esc(summary || 'no chefs yet')}">
+    <div class="km-top">
+      <span class="km-door km-door-in">IN</span>
+      <span class="km-title">Island</span>
+      <span class="km-door km-door-out">OUT</span>
+    </div>
+    <div class="km-floor">
+      <div class="km-zone km-cleaning">
+        <div class="km-zone-label">Cleaning<br>/ Washing</div>
+        <div class="km-people">${people(at('cleaning'))}</div>
+      </div>
+      <div class="km-zone km-service">
+        <div class="km-zone-label">Service Area</div>
+        <div class="km-people">${people(at('service'))}</div>
+      </div>
+      <div class="km-zone km-storage">
+        <div class="km-zone-label">Storage / Receiving</div>
+        <div class="km-people">${people(at('storage'))}</div>
+      </div>
+      <div class="km-zone km-prep">
+        <div class="km-zone-label">Food<br>Preparation</div>
+        <div class="km-people">${people(at('prep'))}</div>
+      </div>
+      <i class="km-dots km-dots-v1"></i>
+      <i class="km-dots km-dots-h1"></i>
+      <i class="km-dots km-dots-v2"></i>
+      <i class="km-dots km-dots-h2"></i>
+      <div class="km-island">
+        ${cells.map(p => `<div class="km-cell">${p ? chip(p) : ''}</div>`).join('')}
+        <div class="km-island-label"><b>Meal Cooking</b><span>${cookSub}</span></div>
+      </div>
+    </div>
+    ${bench.length ? `<div class="km-bench"><span class="km-bench-label">Bench</span>${people(bench)}</div>` : ''}
+    ${legend}
+  </div>`
 }
 
 function pipsHTML(clean, dirty, maxShow = 6) {
@@ -707,7 +749,7 @@ function buildHostPlayingShell(snap) {
           <div id="host-tickets" class="tickets board-tickets"></div>
         </section>
         <section class="board-block kitchen-block">
-          <div class="block-head"><h2>Kitchen floor</h2><span class="muted">minimap · one chef per spot at first</span></div>
+          <div class="block-head"><h2>Kitchen floor</h2><span class="muted">live map · every chef, every station</span></div>
           <div id="board-minimap" class="minimap">${minimapHTML(snap, snap.hostId, true)}</div>
           <div class="kitchen-meta">
             <div id="board-tools" class="tools-box">${toolsHTML(snap)}</div>
@@ -970,6 +1012,7 @@ function updatePlayer(force) {
   else if (!snap || !snap.players) key = g.gone ? 'player-gone' : 'player-connect'
   else if (g.gone && snap.phase === 'playing') key = 'player-gone'
   else key = 'player-' + snap.phase
+  if (key !== 'player-playing') closePassPicker()
   if (snap && snap.players) maybeSound(snap)
   if (ui.viewKey !== key || force) {
     ui.viewKey = key
@@ -1034,6 +1077,7 @@ function buildPlayerView(key, snap, g) {
         <div class="panel-title">Kitchen map <span class="muted" data-live="queue"></span></div>
         <div id="p-minimap">${minimapHTML(snap, g.id, false)}</div>
       </section>
+      <section id="p-passes"></section>
       <section class="panel tickets-panel">
         <div class="panel-title">Customer orders</div>
         <div id="p-tickets" class="tickets strip">${ticketsHTML(snap)}</div>
@@ -1094,6 +1138,7 @@ function updatePlayerPlaying(snap, g) {
   if (!p) {
     patch($('#p-stations'), '')
     patch($('#p-hands'), '')
+    patch($('#p-passes'), '')
     patch($('#p-actions'), `<div class="panel action-panel"><p class="hint">Rejoining the kitchen… your spot will come back in a moment.</p></div>`)
     updateLive(app, snap, g.id)
     return
@@ -1108,19 +1153,23 @@ function updatePlayerPlaying(snap, g) {
 
 function refreshChefParts(snap, prefix) {
   const myId = prefix === 'host' ? snap.hostId : (guest ? guest.id : '')
-  const parts = controllerParts(snap, myId)
+  const parts = controllerParts(snap, myId, prefix)
   patch($('#' + prefix + '-stations'), parts.stations)
   patch($('#' + prefix + '-hands'), parts.hands)
   patch($('#' + prefix + '-actions'), parts.actions)
+  if (prefix === 'p') {
+    const p = snap.players[myId]
+    patch($('#p-passes'), p ? incomingPassesHTML(snap, p) : '')
+  }
 }
 
-function controllerParts(snap, myId) {
+function controllerParts(snap, myId, prefix = 'host') {
   const p = snap.players[myId]
   if (!p) return { stations: '', hands: '', actions: '' }
   return {
     stations: stationsHTML(snap, p),
     hands: handsHTML(snap, p),
-    actions: actionsHTML(snap, p)
+    actions: actionsHTML(snap, p, prefix !== 'p')
   }
 }
 
@@ -1139,6 +1188,90 @@ function stationsHTML(snap, p) {
   }).join('')
 }
 
+function closePassPicker() {
+  const el = document.getElementById('pass-sheet')
+  if (!el) return
+  if (el._onKey) document.removeEventListener('keydown', el._onKey)
+  el.remove()
+}
+
+function openPassPicker() {
+  closePassPicker()
+  const snap = mode === 'player' ? guest?.snap : host ? G.makeSnapshot(host.state) : null
+  const myId = mode === 'player' ? guest?.id : host?.id
+  const p = snap?.players?.[myId]
+  if (!p || !p.held || !snap.level) return
+  const targets = passTargets(snap, p)
+  const el = document.createElement('div')
+  el.id = 'pass-sheet'
+  el.setAttribute('role', 'dialog')
+  el.setAttribute('aria-label', 'Pass item to another station')
+  const buttons = targets.map(st => {
+    const who = snap.order
+      .filter(id => id !== myId && snap.players[id]?.connected && snap.players[id].station === st.id)
+      .map(id => snap.players[id].name)
+    return `
+      <button class="pass-target" data-pass-to="${st.id}">
+        <span class="loc-ico">${st.icon}</span>
+        <span class="pass-target-info"><b>${esc(st.name)}</b><small>${esc(who.join(', '))}</small></span>
+        <span class="pass-target-go">Pass →</span>
+      </button>`
+  }).join('')
+  el.innerHTML = `
+    <div class="pass-sheet-card panel">
+      <div class="kicker">Pass item</div>
+      <h3>Who gets your ${p.held.icons.join(' ')} ${esc(p.held.name)}?</h3>
+      <p class="hint">Choose a station. A chef there has to accept before it leaves your hands.</p>
+      <div class="pass-targets">${buttons || '<p class="hint">No chef is at another station right now.</p>'}</div>
+      <button class="btn ghost" data-pass-close>Cancel</button>
+    </div>`
+  const onKey = e => { if (e.key === 'Escape') close() }
+  el._onKey = onKey
+  function close() { el.remove(); document.removeEventListener('keydown', onKey) }
+  el.addEventListener('click', e => {
+    if (e.target.closest('[data-pass-close]') || e.target === el) { close(); return }
+    const btn = e.target.closest('[data-pass-to]')
+    if (!btn) return
+    const to = btn.dataset.passTo
+    close()
+    dispatchChefAction('pass', { to })
+  })
+  document.addEventListener('keydown', onKey)
+  document.body.appendChild(el)
+}
+
+function passTargets(snap, p) {
+  if (!p || !snap?.level) return []
+  return snap.level.stations.filter(st => st.id !== p.station &&
+    snap.order.some(id => id !== p.id && snap.players[id]?.connected && snap.players[id].station === st.id))
+}
+
+function incomingPassesHTML(snap, p) {
+  const list = (snap.passes || []).filter(x => x.to === p.station && x.from !== p.id && x.item)
+  if (!list.length) return ''
+  const lv = snap.level
+  const canAccept = !p.busy && !p.held && p.connected
+  const why = p.busy ? 'Finish washing first.' : p.held ? 'Hands full — drop or pass your item first.' : ''
+  const offers = list.map(x => {
+    const from = snap.players[x.from]
+    return `
+      <div class="pass-offer" data-pass-offer="${x.id}">
+        <div class="pass-offer-title"><i class="dot" style="--c:${from?.color || '#e4572e'}"></i><b>${esc(from?.name || 'Chef')}</b> wants to pass you</div>
+        <div class="held pass-held">
+          <span class="held-icons">${x.item.icons.map(i => `<span>${i}</span>`).join('')}</span>
+          <span class="held-name">${esc(x.item.name)}</span>
+          <span class="held-status ${x.item.cooked ? 'ok' : ''}">${x.item.cooked ? '✅ ' + esc(lv.cookedWord) : '⏳ needs ' + esc(lv.cookName)}</span>
+        </div>
+        <div class="pass-offer-btns">
+          <button class="btn primary" data-act="pass-accept" data-pass="${x.id}" ${canAccept ? '' : 'disabled'}>Accept</button>
+          <button class="btn ghost" data-act="pass-decline" data-pass="${x.id}">Decline</button>
+        </div>
+        ${why && !canAccept ? `<p class="hint">${esc(why)}</p>` : ''}
+      </div>`
+  }).join('')
+  return `<div class="panel action-panel pass-incoming"><h3>🤝 Pass for you</h3>${offers}</div>`
+}
+
 function handsHTML(snap, p) {
   const lv = snap.level
   if (p.busy) {
@@ -1155,17 +1288,33 @@ function handsHTML(snap, p) {
     return `<div class="hands empty"><span class="hands-label">Empty hands</span><span class="hands-hint">Collect a base at Storage</span></div>`
   }
   const h = p.held
+  const heldInfo = `
+    <span class="hands-label">In your hands</span>
+    <div class="held">
+      <span class="held-icons">${h.icons.map(x => `<span>${x}</span>`).join('')}</span>
+      <span class="held-name">${esc(h.name)}</span>
+      <span class="held-status ${h.cooked ? 'ok' : ''}">${h.cooked ? '✅ ' + esc(lv.cookedWord) : '⏳ needs ' + esc(lv.cookName)}</span>
+    </div>`
+  const outgoing = (snap.passes || []).find(x => x.from === p.id)
+  if (outgoing) {
+    const to = lv.stations.find(st => st.id === outgoing.to)
+    return `
+      <div class="hands pass-pending">
+        <div class="hands-main">
+          ${heldInfo}
+          <div class="pass-line">⏳ Offering to <b>${esc(to?.name || 'station')}</b> · waiting for a chef to accept <span class="pass-ttl">${Math.ceil(outgoing.left / 1000)}s</span></div>
+        </div>
+        <button class="btn small ghost" data-act="pass-cancel">Cancel pass</button>
+      </div>`
+  }
+  const targets = passTargets(snap, p)
   return `
     <div class="hands">
-      <div class="hands-main">
-        <span class="hands-label">In your hands</span>
-        <div class="held">
-          <span class="held-icons">${h.icons.map(x => `<span>${x}</span>`).join('')}</span>
-          <span class="held-name">${esc(h.name)}</span>
-          <span class="held-status ${h.cooked ? 'ok' : ''}">${h.cooked ? '✅ ' + esc(lv.cookedWord) : '⏳ needs ' + esc(lv.cookName)}</span>
-        </div>
+      <div class="hands-main">${heldInfo}</div>
+      <div class="hands-btns">
+        <button class="btn small pass-btn" data-act="pass-open" ${targets.length ? '' : 'disabled'} title="${targets.length ? 'Pass this item to another station' : 'No chef at another station to pass to'}">Pass</button>
+        <button class="btn small ghost" data-act="drop">Drop</button>
       </div>
-      <button class="btn small ghost" data-act="drop" ${p.busy ? 'disabled' : ''}>Drop</button>
     </div>`
 }
 
@@ -1183,26 +1332,29 @@ function actionShell(title, body, extraClass = '') {
   return `<div class="panel action-panel ${extraClass}"><h3>${title}</h3>${body}</div>`
 }
 
-function actionsHTML(snap, p) {
+function actionsHTML(snap, p, showPasses = true) {
   const lv = snap.level
   if (!p.connected) {
     return actionShell('👋 Offline', `<p class="hint">Reconnecting you to the kitchen…</p>`)
   }
-  if (p.busy) return busyCardHTML(p)
+  const passCards = showPasses ? incomingPassesHTML(snap, p) : ''
+  if (p.busy) return passCards + busyCardHTML(p)
   if (!p.station) {
-    return actionShell('👨‍🍳 Pick a station', `<p class="hint">Tap one of the location buttons above to start working. Each station fits a set number of chefs.</p>`)
+    return passCards + actionShell('👨‍🍳 Pick a station', `<p class="hint">Tap one of the location buttons above to start working. Each station fits a set number of chefs.</p>`)
   }
   const st = lv.stations.find(s => s.id === p.station)
-  if (!st) return actionShell('Pick a station', `<p class="hint">Choose where to work above.</p>`)
+  if (!st) return passCards + actionShell('Pick a station', `<p class="hint">Choose where to work above.</p>`)
+  let base = ''
   switch (p.station) {
-    case 'storage': return storageHTML(snap, p)
-    case 'prep': return prepHTML(snap, p)
-    case 'cook': return cookHTML(snap, p)
-    case 'finish': return finishHTML(snap, p)
-    case 'service': return serviceHTML(snap, p)
-    case 'cleaning': return cleaningHTML(snap, p)
-    default: return actionShell(esc(st.name), '')
+    case 'storage': base = storageHTML(snap, p); break
+    case 'prep': base = prepHTML(snap, p); break
+    case 'cook': base = cookHTML(snap, p); break
+    case 'finish': base = finishHTML(snap, p); break
+    case 'service': base = serviceHTML(snap, p); break
+    case 'cleaning': base = cleaningHTML(snap, p); break
+    default: base = actionShell(esc(st.name), '')
   }
+  return passCards + base
 }
 
 function storageHTML(snap, p) {
@@ -1485,7 +1637,22 @@ function maybeSound(snap) {
   if (seq <= ui.lastEventSeq) return
   ui.lastEventSeq = seq
   const ev = snap.lastEvent
-  if (ev && ev.type) sfx(ev.type)
+  if (!ev || !ev.type) return
+  sfx(ev.type)
+  const myId = mode === 'player' ? guest?.id : (mode === 'host' ? host?.id : '')
+  if (!myId) return
+  const myP = snap.players?.[myId]
+  const nameOf = id => snap.players?.[id]?.name || 'Chef'
+  if (ev.type === 'passSent' && ev.by !== myId && myP && myP.station === ev.to) {
+    toast(`${nameOf(ev.by)} wants to pass you ${ev.itemName} — accept or decline.`)
+  } else if (ev.type === 'passAccepted') {
+    if (ev.from === myId) toast(`${nameOf(ev.by)} accepted your ${ev.itemName} pass ✓`)
+    else if (ev.by === myId) toast(`You accepted ${nameOf(ev.from)}'s ${ev.itemName} ✓`)
+  } else if (ev.type === 'passDeclined' && ev.from === myId) {
+    toast(`${nameOf(ev.by)} declined the ${ev.itemName} pass.`)
+  } else if (ev.type === 'passExpired' && ev.from === myId) {
+    toast('Pass expired — nobody accepted in time.')
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1525,6 +1692,7 @@ function handleAction(act, el) {
       break
     }
     case 'show-qr': showQrFull(); break
+    case 'pass-open': openPassPicker(); break
     case 'toggle-host-plays': hostCommand('toggle-host-plays'); break
     case 'pick-level': hostCommand({ act: 'pick-level', index: Number(ds.index) }); break
     case 'start-level': hostCommand('start-level'); break
@@ -1556,6 +1724,10 @@ function dispatchChefAction(act, ds) {
     case 'wash': msg = { type: 'wash', target: ds.target }; break
     case 'serve': msg = { type: 'serve', orderId: Number(ds.order) }; break
     case 'drop': msg = { type: 'drop' }; break
+    case 'pass': msg = { type: 'pass', to: ds.to }; break
+    case 'pass-accept': msg = { type: 'passAccept', passId: Number(ds.pass) }; break
+    case 'pass-decline': msg = { type: 'passDecline', passId: Number(ds.pass) }; break
+    case 'pass-cancel': msg = { type: 'passCancel' }; break
     default: return
   }
   if (mode === 'host') hostChefIntent(msg)

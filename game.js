@@ -10,6 +10,11 @@ const CUSTOMERS = ['🧑', '👩', '👨', '👵', '👴', '🧒', '👧', '🧕
 
 const DISCONNECT_MS = 15000
 const STALE_MS = 60000
+const PASS_TTL_MS = 20000
+
+function cloneBuild(b) {
+  return { base: b.base, adds: [...b.adds], finish: b.finish || null, cooked: !!b.cooked }
+}
 
 function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s }
 
@@ -312,6 +317,7 @@ export function newState(hostId, code = '') {
     slots: [],
     tools: { prep: { clean: 0, dirty: 0 }, service: { clean: 0, dirty: 0 } },
     results: null, history: [],
+    passes: [], nextPassId: 1,
     eventSeq: 0, lastEvent: null,
     startedAt: 0, endedReason: ''
   }
@@ -345,6 +351,7 @@ export function removePlayer(state, id) {
   if (!state.players[id]) return
   delete state.players[id]
   state.order = state.order.filter(x => x !== id)
+  if (Array.isArray(state.passes)) state.passes = state.passes.filter(x => x.from !== id)
 }
 
 export function touchPlayer(state, id, now = Date.now()) {
@@ -362,6 +369,7 @@ export function prunePresence(state, now = Date.now()) {
       p.station = null
       p.held = null
       p.busy = null
+      if (Array.isArray(state.passes)) state.passes = state.passes.filter(x => x.from !== id)
     } else if (!p.connected && now - p.lastSeen > STALE_MS) {
       removePlayer(state, id)
       removed.push(id)
@@ -451,6 +459,8 @@ export function startLevel(state, index) {
   state.startedAt = Date.now()
   state.results = null
   state.endedReason = ''
+  state.passes = []
+  state.nextPassId = 1
   state.queue = level.fixedQueue.length
     ? level.fixedQueue.slice(0, level.quota)
     : generateQueue(state, level, level.quota)
@@ -507,6 +517,7 @@ export function backToLobby(state) {
   state.slots = []
   state.results = null
   state.endedReason = ''
+  state.passes = []
   for (const id of state.order) {
     const p = state.players[id]
     p.station = null
@@ -540,11 +551,17 @@ export function applyIntent(state, playerId, msg, now = Date.now()) {
   if (msg.type === 'leave') { removePlayer(state, playerId); return { ok: true } }
   if (msg.type === 'drop') {
     if (p.busy) return fail(state, 'Finish what you are doing first.')
+    const waiting = (state.passes || []).find(x => x.from === playerId)
+    if (waiting) return fail(state, 'Waiting for your pass to be accepted. Cancel it first.')
     p.held = null
     return { ok: true }
   }
   if (state.phase !== 'playing' || !state.level) return fail(state, 'The kitchen is not running right now.')
   const level = state.level
+  const pendingOut = (state.passes || []).find(x => x.from === playerId)
+  if (pendingOut && !['passCancel', 'passAccept', 'passDecline'].includes(msg.type)) {
+    return fail(state, `Waiting for ${stationLabel(level, pendingOut.to)} to accept your pass. Cancel it first.`)
+  }
 
   switch (msg.type) {
     case 'move': {
@@ -638,6 +655,58 @@ export function applyIntent(state, playerId, msg, now = Date.now()) {
       state.slots[msg.slot] = null
       state.wasted += 1
       emit(state, 'trashed', { by: p.id })
+      return { ok: true }
+    }
+    case 'pass': {
+      if (p.busy) return fail(state, 'Finish what you are doing first.')
+      if (!p.held) return fail(state, 'You are not holding anything to pass.')
+      const to = String(msg.to || msg.station || '')
+      const st = stationById(level, to)
+      if (!st) return fail(state, 'Pick a station to pass to.')
+      if (to === p.station) return fail(state, 'Pick a different station — you are already here.')
+      if (pendingOut) return fail(state, 'You already have a pass waiting to be accepted.')
+      const receivers = state.order.filter(pid => pid !== playerId && state.players[pid]?.connected && state.players[pid].station === to)
+      if (!receivers.length) return fail(state, `${st.name} has no chef there to accept it right now.`)
+      const item = cloneBuild(p.held)
+      const pass = { id: state.nextPassId++, from: playerId, to, item, left: PASS_TTL_MS, total: PASS_TTL_MS }
+      state.passes.push(pass)
+      emit(state, 'passSent', { by: playerId, to, itemName: buildName(level, item) })
+      return { ok: true }
+    }
+    case 'passAccept': {
+      const pass = (state.passes || []).find(x => x.id === Number(msg.passId))
+      if (!pass) return fail(state, 'That pass is no longer waiting.')
+      if (pass.to !== p.station) return fail(state, 'Go to the station the pass was sent to.')
+      if (pass.from === playerId) return fail(state, 'You cannot accept your own pass.')
+      if (p.busy) return fail(state, 'Finish washing first.')
+      if (p.held) return fail(state, 'Hands full — drop or pass your item first.')
+      const sender = state.players[pass.from]
+      if (!sender || !sender.connected || !sender.held) {
+        state.passes = state.passes.filter(x => x.id !== pass.id)
+        return fail(state, 'The sender is no longer holding that item.')
+      }
+      p.held = cloneBuild(pass.item)
+      sender.held = null
+      state.passes = state.passes.filter(x => x.id !== pass.id)
+      emit(state, 'passAccepted', { by: playerId, from: sender.id, to: pass.to, itemName: buildName(level, pass.item) })
+      return { ok: true }
+    }
+    case 'passDecline': {
+      const pass = (state.passes || []).find(x => x.id === Number(msg.passId))
+      if (!pass) return fail(state, 'That pass is no longer waiting.')
+      if (pass.to !== p.station) return fail(state, 'Only a chef at the destination station can decline this pass.')
+      if (pass.from === playerId) return fail(state, 'You cannot decline your own pass.')
+      state.passes = state.passes.filter(x => x.id !== pass.id)
+      emit(state, 'passDeclined', { by: playerId, from: pass.from, to: pass.to, itemName: buildName(level, pass.item) })
+      return { ok: true }
+    }
+    case 'passCancel': {
+      const pass = (state.passes || []).find(x => x.id === Number(msg.passId) && x.from === playerId) ||
+        (state.passes || []).find(x => x.from === playerId)
+      if (!pass) return fail(state, 'No pass is waiting.')
+      if (pass.from !== playerId) return fail(state, 'Only the sender can cancel this pass.')
+      state.passes = state.passes.filter(x => x.id !== pass.id)
+      emit(state, 'passCancelled', { by: playerId, to: pass.to, itemName: buildName(level, pass.item) })
       return { ok: true }
     }
     case 'wash': {
@@ -785,6 +854,16 @@ export function tick(state, dtMs) {
     p.busy.left -= dt
     if (p.busy.left <= 0) finishBusy(state, p)
   }
+  // pass offers expire if nobody accepts
+  if (Array.isArray(state.passes) && state.passes.length) {
+    for (const pass of [...state.passes]) {
+      pass.left -= dt
+      if (pass.left <= 0) {
+        state.passes = state.passes.filter(x => x.id !== pass.id)
+        emit(state, 'passExpired', { from: pass.from, to: pass.to, itemName: buildName(level, pass.item) })
+      }
+    }
+  }
   // customers losing patience
   for (const o of [...state.orders]) {
     o.patienceLeft -= dt
@@ -868,6 +947,10 @@ export function makeSnapshot(state) {
       busy: p.busy ? { kind: p.busy.kind, target: p.busy.target, left: Math.max(0, Math.round(p.busy.left)), total: p.busy.total, label: p.busy.label } : null
     }
   }
+  const passes = (state.passes || []).map(x => ({
+    id: x.id, from: x.from, to: x.to, left: Math.max(0, Math.round(x.left)), total: x.total,
+    item: level ? snapBuild(level, x.item) : null
+  }))
   const orders = state.orders.map(o => ({
     id: o.id, customer: o.customer, recipeId: o.recipeId,
     patienceTotal: o.patienceTotal, patienceLeft: Math.max(0, Math.round(o.patienceLeft)),
@@ -885,7 +968,7 @@ export function makeSnapshot(state) {
     players, order: [...state.order],
     totalScore: state.totalScore, levelScore: state.levelScore,
     timeLeft: Math.max(0, Math.round(state.timeLeft)),
-    orders, queueLen: state.queue.length, ordersSpawned: state.ordersSpawned,
+    orders, passes, queueLen: state.queue.length, ordersSpawned: state.ordersSpawned,
     served: state.served, walkouts: state.walkouts, wasted: state.wasted,
     streak: state.streak, bestStreak: state.bestStreak,
     slots: state.slots.map(s => s ? {
