@@ -590,30 +590,34 @@ function updateHostLobby(snap) {
 }
 
 const STATION_SCENES = {
-  storage: 'img/stations/storage.jpg',
-  prep: 'img/stations/prep.jpg',
-  finish: 'img/stations/finish.jpg',
-  service: 'img/stations/service.jpg',
-  cleaning: 'img/stations/cleaning.jpg'
+  storage: 'storage',
+  prep: 'prep',
+  finish: 'finish',
+  service: 'service',
+  cleaning: 'cleaning'
 }
 
-function stationSceneSrc(lv, stationId) {
+function stationSceneSrc(lv, stationId, stage = false) {
   if (!lv || !stationId) return ''
+  let file = ''
   if (stationId === 'cook') {
-    if (lv.id === 'pizzeria') return 'img/stations/oven.jpg'
-    if (lv.id === 'toasties') return 'img/stations/press.jpg'
-    return ''
+    if (lv.id === 'pizzeria') file = 'oven'
+    else if (lv.id === 'toasties') file = 'press'
+  } else {
+    file = STATION_SCENES[stationId] || ''
   }
-  return STATION_SCENES[stationId] || ''
+  if (!file) return ''
+  return stage ? `img/stations/stage/${file}.jpg` : `img/stations/${file}.jpg`
 }
 
-function stationSceneHTML(lv, stationId) {
-  const src = stationSceneSrc(lv, stationId)
+function stationSceneHTML(lv, stationId, stage = false) {
+  const src = stationSceneSrc(lv, stationId, stage)
   if (!src) return ''
   const st = lv.stations.find(s => s.id === stationId)
   const label = st ? st.name : stationId
-  return `<figure class="station-scene">
-    <img src="${src}?v=2" alt="View from the ${esc(label)} at the ${esc(lv.name)}" width="960" height="525" decoding="async" draggable="false">
+  const w = stage ? 900 : 960, h = stage ? 900 : 525, v = stage ? 1 : 2
+  return `<figure class="station-scene${stage ? ' stage-photo' : ''}">
+    <img src="${src}?v=${v}" alt="View from the ${esc(label)} at the ${esc(lv.name)}" width="${w}" height="${h}" decoding="async" draggable="false">
     <figcaption><span class="scene-kicker">You are at</span><b>${st?.icon || ''} ${esc(label)}</b></figcaption>
   </figure>`
 }
@@ -652,6 +656,7 @@ function minimapHTML(snap, myId, big = false) {
     for (const p of at('finish')) { const i = [5, 4, 3, 1, 0, 2].find(c => !cells[c]); if (i != null) cells[i] = p }
   }
   const hasCook = level.stations.some(s => s.id === 'cook')
+  const hasFin = level.stations.some(s => s.id === 'finish')
   const fin = (level.finishDefs && level.finishDefs.length) ? level.stations.find(s => s.id === 'finish') : null
   const cookSub = `${level.cookIcon || '🍳'} ${esc(level.cookName || 'Cooking')}${fin ? ` · ${fin.icon} ${esc(fin.name)}` : ''}`
   const zoneLabels = big
@@ -661,36 +666,51 @@ function minimapHTML(snap, myId, big = false) {
   const summary = players.map(p => `${p.name} at ${stationName(p.station) || 'bench'}`).join('; ')
   const legend = players.length ? `<div class="km-legend">${players.map(p => `
       <span class="km-legend-item ${p.id === myId ? 'me' : ''}"><i class="km-dot" style="--c:${p.color}">${esc(initials(p.name))}</i><span>${esc(p.name)}${p.id === myId ? ' (you)' : ''}${bench.some(b => b.id === p.id) ? ' · bench' : ''}</span></span>`).join('')}</div>` : ''
+  const me = snap.players[myId]
+  const outgoingPass = (snap.passes || []).some(x => x.from === myId)
+  const canGo = id => {
+    const st = level.stations.find(s => s.id === id)
+    if (!st || !me || !me.connected || me.busy || outgoingPass) return false
+    if (me.station === id) return true
+    return players.filter(p => p.id !== myId && p.station === id).length < st.cap
+  }
+  const zoneButton = (id, cls, label) => {
+    const able = canGo(id)
+    const name = stationName(id)
+    const extra = able ? '' : (me?.station === id ? '' : ' (unavailable)')
+    return `<button type="button" class="km-zone ${cls}${zoneCls(at(id))}${able ? '' : ' map-inactive'}" data-act="move" data-station="${id}" ${able ? '' : 'disabled'} aria-label="${esc(name)}: go to station" title="${esc((able ? 'Go to ' : '') + name + extra)}"${me?.station === id ? ' aria-current="location"' : ''}>
+        <span class="km-zone-label">${label}</span>
+        <span class="km-people">${people(at(id))}</span>
+      </button>`
+  }
+  const cellButton = (p, i) => {
+    const target = p?.station || (hasFin && i === 5 ? 'finish' : (hasCook ? 'cook' : ''))
+    const cls = `km-cell${p ? ' occupied' : ''}${p && p.id === myId ? ' mine' : ''}`
+    const inner = p ? chip(p) : ''
+    if (!target) return `<div class="${cls}">${inner}</div>`
+    const able = canGo(target)
+    const name = stationName(target)
+    const extra = able ? '' : (me?.station === target ? '' : ' (unavailable)')
+    return `<button type="button" class="${cls}${able ? '' : ' map-inactive'}" data-act="move" data-station="${target}" ${able ? '' : 'disabled'} aria-label="${esc(name)}: go to station" title="${esc((able ? 'Go to ' : '') + name + extra)}"${me?.station === target ? ' aria-current="location"' : ''}>${inner}</button>`
+  }
   return `
-  <div class="kitchen-map ${big ? 'big' : ''}" role="img" aria-label="Kitchen map: ${esc(summary || 'no chefs yet')}">
+  <div class="kitchen-map ${big ? 'big' : ''}" role="group" aria-label="Kitchen map: ${esc(summary || 'no chefs yet')}">
     <div class="km-top">
       <span class="km-door km-door-in">IN</span>
       <span class="km-title">Island</span>
       <span class="km-door km-door-out">OUT</span>
     </div>
     <div class="km-floor">
-      <div class="km-zone km-cleaning${zoneCls(at('cleaning'))}">
-        <div class="km-zone-label">${zoneLabels.cleaning}</div>
-        <div class="km-people">${people(at('cleaning'))}</div>
-      </div>
-      <div class="km-zone km-service${zoneCls(at('service'))}">
-        <div class="km-zone-label">${zoneLabels.service}</div>
-        <div class="km-people">${people(at('service'))}</div>
-      </div>
-      <div class="km-zone km-storage${zoneCls(at('storage'))}">
-        <div class="km-zone-label">${zoneLabels.storage}</div>
-        <div class="km-people">${people(at('storage'))}</div>
-      </div>
-      <div class="km-zone km-prep${zoneCls(at('prep'))}">
-        <div class="km-zone-label">${zoneLabels.prep}</div>
-        <div class="km-people">${people(at('prep'))}</div>
-      </div>
+      ${zoneButton('cleaning', 'km-cleaning', zoneLabels.cleaning)}
+      ${zoneButton('service', 'km-service', zoneLabels.service)}
+      ${zoneButton('storage', 'km-storage', zoneLabels.storage)}
+      ${zoneButton('prep', 'km-prep', zoneLabels.prep)}
       <i class="km-dots km-dots-v1"></i>
       <i class="km-dots km-dots-h1"></i>
       <i class="km-dots km-dots-v2"></i>
       <i class="km-dots km-dots-h2"></i>
       <div class="km-island ${hasCook ? '' : 'no-cook'}${cells.some(Boolean) ? ' occupied' : ''}">
-        ${cells.map(p => `<div class="km-cell${p ? ' occupied' : ''}${p && p.id === myId ? ' mine' : ''}">${p ? chip(p) : ''}</div>`).join('')}
+        ${cells.map((p, i) => cellButton(p, i)).join('')}
         <div class="km-island-label"><b>${hasCook ? 'Meal Cooking' : 'No Cooking'}</b><span>${islandSub}</span></div>
       </div>
     </div>
@@ -1150,13 +1170,13 @@ function buildPlayerView(key, snap, g) {
         <button class="link-btn" data-act="leave-confirm">Leave</button>
       </header>
       <div class="phone-top">
-        <section class="panel mm-panel">
-          <div class="panel-title">Kitchen map</div>
-          <div id="p-minimap">${minimapHTML(snap, g.id, false)}</div>
-        </section>
         <section class="panel tickets-panel">
           <div class="panel-title"><span>Customer orders</span><span class="muted" data-live="queue"></span></div>
           <div id="p-tickets" class="tickets strip">${ticketsHTML(snap)}</div>
+        </section>
+        <section class="panel mm-panel">
+          <div class="panel-title">Kitchen map</div>
+          <div id="p-minimap">${minimapHTML(snap, g.id, false)}</div>
         </section>
       </div>
       <section id="p-alerts" class="p-alerts">${readyAlertsHTML(snap)}</section>
@@ -1165,9 +1185,14 @@ function buildPlayerView(key, snap, g) {
         <div class="panel-title">Go to a station</div>
         <div id="p-stations" class="loc-grid"></div>
       </section>
-      <section id="p-scene">${stationSceneHTML(lv, me?.station)}</section>
-      <section id="p-hands"></section>
-      <section id="p-actions"></section>
+      <section class="phone-stage">
+        <div id="p-scene-bg" class="stage-bg">${stationSceneHTML(lv, me?.station, true)}</div>
+        <div class="stage-shade" aria-hidden="true"></div>
+        <div class="stage-controls">
+          <section id="p-hands"></section>
+          <section id="p-actions"></section>
+        </div>
+      </section>
     </div>`
   }
   return ''
@@ -1218,7 +1243,7 @@ function updatePlayerPlaying(snap, g) {
   patch($('#p-tickets'), ticketsHTML(snap))
   if (!p) {
     patch($('#p-stations'), '')
-    patch($('#p-scene'), '')
+    patch($('#p-scene-bg'), '')
     patch($('#p-hands'), '')
     patch($('#p-passes'), '')
     patch($('#p-actions'), `<div class="panel action-panel"><p class="hint">Rejoining the kitchen… your spot will come back in a moment.</p></div>`)
@@ -1238,7 +1263,8 @@ function refreshChefParts(snap, prefix) {
   const p = snap.players[myId]
   const parts = controllerParts(snap, myId, prefix)
   patch($('#' + prefix + '-stations'), parts.stations)
-  patch($('#' + prefix + '-scene'), stationSceneHTML(snap.level, p?.station))
+  if (prefix === 'p') patch($('#p-scene-bg'), stationSceneHTML(snap.level, p?.station, true))
+  else patch($('#host-scene'), stationSceneHTML(snap.level, p?.station))
   patch($('#' + prefix + '-hands'), parts.hands)
   patch($('#' + prefix + '-actions'), parts.actions)
   if (prefix === 'p') {
