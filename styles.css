@@ -439,21 +439,25 @@ p { margin: 0; }
 
 /* station scene banner shown while a chef is at that area */
 .station-scene {
-  position: relative; margin: 0; width: 100%; aspect-ratio: 960 / 319; max-height: 158px;
-  border-radius: 16px; overflow: hidden; border: 1.5px solid rgba(44, 28, 18, .16);
-  background: #2c1c12; box-shadow: 0 6px 16px rgba(90, 52, 20, .16);
+  position: relative; margin: 0 auto; width: 100%; aspect-ratio: 960 / 525; max-height: 250px;
+  border-radius: 20px; overflow: hidden; border: 2px solid rgba(44, 28, 18, .2);
+  background: #2c1c12; box-shadow: 0 10px 24px rgba(44, 24, 8, .22);
 }
 .station-scene img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .station-scene figcaption {
-  position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 1px;
-  padding: 26px 12px 8px; color: #fff; pointer-events: none;
-  background: linear-gradient(to top, rgba(18, 10, 4, .9), rgba(18, 10, 4, .42) 55%, rgba(18, 10, 4, 0));
+  position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 44px 16px 11px; color: #fff; pointer-events: none; text-align: center;
+  background: linear-gradient(to top, rgba(14, 7, 2, .92) 0%, rgba(14, 7, 2, .58) 42%, rgba(14, 7, 2, 0) 100%);
 }
-.scene-kicker { font-size: .58rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #ffe9b8; }
-.station-scene figcaption b { font-size: .9rem; font-weight: 800; line-height: 1.15; text-shadow: 0 1px 3px rgba(0, 0, 0, .55); }
-#p-scene { margin: 8px 2px; }
+.scene-kicker { font-size: .64rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #ffe2a0; }
+.station-scene figcaption b { font-size: 1.08rem; font-weight: 900; line-height: 1.15; text-shadow: 0 2px 5px rgba(0, 0, 0, .65); }
+#p-scene { margin: 6px 0 4px; display: flex; justify-content: center; }
+#p-scene .station-scene { max-width: 480px; max-height: 260px; }
 #p-scene:empty, #host-scene:empty { display: none; }
-#host-scene .station-scene { max-height: 132px; }
+#host-scene .station-scene { max-height: 170px; border-radius: 16px; }
+#host-scene .station-scene figcaption { padding: 28px 10px 7px; gap: 1px; }
+#host-scene .scene-kicker { font-size: .54rem; }
+#host-scene .station-scene figcaption b { font-size: .88rem; }
 
 /* phone */
 body.in-game { background: var(--bg); }
@@ -466,10 +470,41 @@ body.in-game { background: var(--bg); }
 .p-head .timer-chip.urgent { background: var(--red); border-color: #a52a2a; color: #fff; }
 .link-btn { border: 0; background: none; color: var(--muted); font-weight: 800; font-size: .76rem; text-decoration: underline; padding: 8px 4px; cursor: pointer; min-height: 36px; }
 .panel-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin-bottom: 7px; }
-.mm-panel { margin-bottom: 8px; }
-.mm-panel .km-legend { font-size: .68rem; gap: 3px 8px; }
+.phone-top { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: stretch; margin-bottom: 8px; }
+.phone-top .panel { padding: 10px 11px !important; margin-bottom: 0 !important; min-width: 0; }
+.phone-top .panel-title { font-size: .64rem; letter-spacing: .05em; margin-bottom: 5px; gap: 4px 6px; flex-wrap: wrap; }
+.phone-top .panel-title .muted { font-size: .6rem; letter-spacing: 0; }
+.mm-panel .kitchen-map { --km-pad-y: 4px; --km-pad-x: 3px; --km-fs: .5rem; }
+.mm-panel .km-top { height: 16px; }
+.mm-panel .km-title { font-size: .66rem; }
+.mm-panel .km-door { font-size: .5rem; gap: 2px; letter-spacing: .02em; }
+.mm-panel .km-door-in { left: 4%; }
+.mm-panel .km-door-out { right: 4%; }
+.mm-panel .km-door::before, .mm-panel .km-door::after { width: 1.5px; height: 9px; }
+.mm-panel .km-floor { border-width: 2px; border-radius: 4px; }
+.mm-panel .km-zone { gap: 2px; }
+.mm-panel .km-zone-label { line-height: 1.05; }
+.mm-panel .km-island { border-width: 2px; }
+.mm-panel .km-cell { padding: 1px; border-right-width: 1.5px; border-bottom-width: 1.5px; }
+.mm-panel .km-island-label { padding: 1px 4px; max-width: 96%; }
+.mm-panel .km-island-label b { font-size: .46rem; }
+.mm-panel .km-island-label span { font-size: .36rem; }
+.mm-panel .km-island.no-cook .km-island-label { border-radius: 6px; }
+.mm-panel .km-dot { width: 17px; height: 17px; font-size: .44rem; border-width: 1.5px; }
+.mm-panel .km-legend { font-size: .56rem; gap: 2px 5px; margin-top: 4px; }
+.mm-panel .km-legend-item { gap: 3px; }
+.mm-panel .km-legend-item .km-dot { width: 14px; height: 14px; font-size: .4rem; border-width: 1px; }
+.mm-panel .km-bench { font-size: .58rem; gap: 3px; margin-top: 4px; }
+.mm-panel .km-bench-label { font-size: .52rem; }
 .tickets-panel { margin-bottom: 8px; padding-bottom: 10px !important; }
-.tickets-panel .tickets { margin: 0 -2px; }
+.phone-top .tickets-panel { padding-bottom: 10px !important; }
+.phone-top .tickets-panel .tickets { margin: 0 -4px; padding: 0 4px 3px; gap: 6px; }
+.phone-top .tickets.strip .ticket { flex: 1 0 108px; min-width: 108px; max-width: 156px; padding: 6px 7px; border-radius: 11px; gap: 4px; box-shadow: 0 2px 0 var(--line); }
+.phone-top .tickets .ticket-top { gap: 3px; }
+.phone-top .tickets .customer { font-size: 1.1rem; }
+.phone-top .tickets .ticket-icons { font-size: .8rem; gap: 1px; }
+.phone-top .tickets .ticket-name { font-size: .68rem; line-height: 1.15; }
+.phone-top .tickets .bar { height: 6px; }
 .loc-panel { margin-bottom: 0; padding: 0 2px; }
 .loc-panel .panel-title { margin: 8px 2px 6px; }
 .p-actions, #p-actions { margin-top: 9px; }

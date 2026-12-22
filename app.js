@@ -613,7 +613,7 @@ function stationSceneHTML(lv, stationId) {
   const st = lv.stations.find(s => s.id === stationId)
   const label = st ? st.name : stationId
   return `<figure class="station-scene">
-    <img src="${src}?v=1" alt="View from the ${esc(label)} at the ${esc(lv.name)}" width="960" height="319" decoding="async" draggable="false">
+    <img src="${src}?v=2" alt="View from the ${esc(label)} at the ${esc(lv.name)}" width="960" height="525" decoding="async" draggable="false">
     <figcaption><span class="scene-kicker">You are at</span><b>${st?.icon || ''} ${esc(label)}</b></figcaption>
   </figure>`
 }
@@ -654,6 +654,10 @@ function minimapHTML(snap, myId, big = false) {
   const hasCook = level.stations.some(s => s.id === 'cook')
   const fin = (level.finishDefs && level.finishDefs.length) ? level.stations.find(s => s.id === 'finish') : null
   const cookSub = `${level.cookIcon || '🍳'} ${esc(level.cookName || 'Cooking')}${fin ? ` · ${fin.icon} ${esc(fin.name)}` : ''}`
+  const zoneLabels = big
+    ? { cleaning: 'Cleaning<br>/ Washing', service: 'Service Area', storage: 'Storage / Receiving', prep: 'Food<br>Preparation' }
+    : { cleaning: 'Wash', service: 'Pass', storage: 'Storage', prep: 'Prep' }
+  const islandSub = hasCook ? cookSub : (big ? `${level.icon || '🍦'} Scoop, top & serve` : `${level.icon || '🍦'} Scoop & serve`)
   const summary = players.map(p => `${p.name} at ${stationName(p.station) || 'bench'}`).join('; ')
   const legend = players.length ? `<div class="km-legend">${players.map(p => `
       <span class="km-legend-item ${p.id === myId ? 'me' : ''}"><i class="km-dot" style="--c:${p.color}">${esc(initials(p.name))}</i><span>${esc(p.name)}${p.id === myId ? ' (you)' : ''}${bench.some(b => b.id === p.id) ? ' · bench' : ''}</span></span>`).join('')}</div>` : ''
@@ -666,19 +670,19 @@ function minimapHTML(snap, myId, big = false) {
     </div>
     <div class="km-floor">
       <div class="km-zone km-cleaning${zoneCls(at('cleaning'))}">
-        <div class="km-zone-label">Cleaning<br>/ Washing</div>
+        <div class="km-zone-label">${zoneLabels.cleaning}</div>
         <div class="km-people">${people(at('cleaning'))}</div>
       </div>
       <div class="km-zone km-service${zoneCls(at('service'))}">
-        <div class="km-zone-label">Service Area</div>
+        <div class="km-zone-label">${zoneLabels.service}</div>
         <div class="km-people">${people(at('service'))}</div>
       </div>
       <div class="km-zone km-storage${zoneCls(at('storage'))}">
-        <div class="km-zone-label">Storage / Receiving</div>
+        <div class="km-zone-label">${zoneLabels.storage}</div>
         <div class="km-people">${people(at('storage'))}</div>
       </div>
       <div class="km-zone km-prep${zoneCls(at('prep'))}">
-        <div class="km-zone-label">Food<br>Preparation</div>
+        <div class="km-zone-label">${zoneLabels.prep}</div>
         <div class="km-people">${people(at('prep'))}</div>
       </div>
       <i class="km-dots km-dots-v1"></i>
@@ -687,7 +691,7 @@ function minimapHTML(snap, myId, big = false) {
       <i class="km-dots km-dots-h2"></i>
       <div class="km-island ${hasCook ? '' : 'no-cook'}${cells.some(Boolean) ? ' occupied' : ''}">
         ${cells.map(p => `<div class="km-cell${p ? ' occupied' : ''}${p && p.id === myId ? ' mine' : ''}">${p ? chip(p) : ''}</div>`).join('')}
-        <div class="km-island-label"><b>${hasCook ? 'Meal Cooking' : 'No Cooking'}</b><span>${hasCook ? cookSub : `${level.icon || '🍦'} Scoop, top & serve`}</span></div>
+        <div class="km-island-label"><b>${hasCook ? 'Meal Cooking' : 'No Cooking'}</b><span>${islandSub}</span></div>
       </div>
     </div>
     ${bench.length ? `<div class="km-bench"><span class="km-bench-label">Bench</span>${people(bench)}</div>` : ''}
@@ -1145,16 +1149,18 @@ function buildPlayerView(key, snap, g) {
         <span class="timer-chip" data-live="timer">–</span>
         <button class="link-btn" data-act="leave-confirm">Leave</button>
       </header>
-      <section class="panel mm-panel">
-        <div class="panel-title">Kitchen map <span class="muted" data-live="queue"></span></div>
-        <div id="p-minimap">${minimapHTML(snap, g.id, false)}</div>
-      </section>
+      <div class="phone-top">
+        <section class="panel mm-panel">
+          <div class="panel-title">Kitchen map</div>
+          <div id="p-minimap">${minimapHTML(snap, g.id, false)}</div>
+        </section>
+        <section class="panel tickets-panel">
+          <div class="panel-title"><span>Customer orders</span><span class="muted" data-live="queue"></span></div>
+          <div id="p-tickets" class="tickets strip">${ticketsHTML(snap)}</div>
+        </section>
+      </div>
       <section id="p-alerts" class="p-alerts">${readyAlertsHTML(snap)}</section>
       <section id="p-passes"></section>
-      <section class="panel tickets-panel">
-        <div class="panel-title">Customer orders</div>
-        <div id="p-tickets" class="tickets strip">${ticketsHTML(snap)}</div>
-      </section>
       <section class="loc-panel">
         <div class="panel-title">Go to a station</div>
         <div id="p-stations" class="loc-grid"></div>
