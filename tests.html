@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Order Up! rules tests</title>
+<style>
+  body { font-family: system-ui, sans-serif; padding: 20px; background: #fff8ef; color: #2c1c12; }
+  h1 { font-size: 1.2rem; }
+  li { margin: 4px 0; font-family: ui-monospace, monospace; font-size: 13px; }
+  .pass { color: #1b7a34; } .fail { color: #b3261e; font-weight: 700; }
+  #summary { font-weight: 800; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<h1>Order Up! rules tests</h1>
+<div id="summary">Running…</div>
+<script>window.addEventListener("error",e=>{document.getElementById("summary").textContent="ERR: "+e.message+" @"+e.lineno+":"+e.colno; var li=document.createElement("li"); li.textContent=(e.error&&e.error.stack)||e.message; document.getElementById("out").appendChild(li)})</script>
+<ul id="out"></ul>
+<script type="module">
+import * as G from './game.js'
+
+const out = []
+let failed = 0
+function ok(cond, msg) { if (!cond) failed++; out.push({ pass: !!cond, msg }) }
+function eq(a, b, msg) { ok(a === b, `${msg} (got ${JSON.stringify(a)}, want ${JSON.stringify(b)})`) }
+function intent(st, pid, msg) { return G.applyIntent(st, pid, msg, Date.now()) }
+function advance(st, ms, step = 100) { for (let t = 0; t < ms; t += step) G.tick(st, step) }
+
+function makePlaying(levelIdx, count = 1) {
+  const st = G.newState('h1', 'TEST01')
+  for (let i = 0; i < count; i++) G.addPlayer(st, i === 0 ? 'h1' : 'p' + i, i === 0 ? 'Host' : 'Guest ' + i, i === 0)
+  G.setHostPlays(st, true)
+  const res = G.startLevel(st, levelIdx)
+  ok(res.ok, `startLevel ${levelIdx} ok`)
+  advance(st, 100) // let the first customer arrive
+  return st
+}
+
+function seat(st, pid, station) {
+  // clear station occupants to free spots
+  for (const id of st.order) if (st.players[id].station === station) st.players[id].station = null
+  return intent(st, pid, { type: 'move', station })
+}
+
+// ---------- level 1: full flow ----------
+{
+  const st = makePlaying(0, 1)
+  const me = 'h1'
+  eq(st.phase, 'playing', 'playing after start')
+  eq(st.players[me].station, 'storage', 'solo host seated at storage')
+  ok(intent(st, me, { type: 'takeBase', baseId: 'cone' }).ok, 'take cone')
+  eq(st.players[me].held.base, 'cone', 'holding cone')
+  ok(intent(st, me, { type: 'move', station: 'prep' }).ok, 'move to prep')
+  ok(intent(st, me, { type: 'add', addId: 'vanilla' }).ok, 'add vanilla')
+  eq(st.tools.prep.clean, 2, 'one prep tool used')
+  eq(st.tools.prep.dirty, 1, 'one prep tool dirty')
+  ok(intent(st, me, { type: 'move', station: 'storage' }).ok, 'back to storage')
+  ok(intent(st, me, { type: 'takeBase', baseId: 'cone' }).ok, 'new cone replaces held')
+  ok(intent(st, me, { type: 'move', station: 'prep' }).ok, 'move to prep')
+  ok(intent(st, me, { type: 'add', addId: 'vanilla' }).ok, 'add vanilla again')
+  ok(intent(st, me, { type: 'add', addId: 'sprinkles' }).ok, 'add sprinkles')
+  const dup = intent(st, me, { type: 'add', addId: 'vanilla' })
+  ok(!dup.ok, 'duplicate add rejected')
+  const over = intent(st, me, { type: 'add', addId: 'chocolate' })
+  ok(!over.ok, 'second flavour rejected')
+  eq(st.tools.prep.clean, 0, 'three tools used')
+  ok(intent(st, me, { type: 'move', station: 'cook' }).ok, 'move to freezer')
+  ok(intent(st, me, { type: 'place' }).ok, 'place in freezer')
+  eq(st.slots[0].state, 'cooking', 'slot cooking')
+  ok(!intent(st, me, { type: 'take', slot: 0 }).ok, 'cannot take while cooking')
+  advance(st, 2700)
+  eq(st.slots[0].state, 'ready', 'slot ready after cook time')
+  ok(intent(st, me, { type: 'take', slot: 0 }).ok, 'take frozen')
+  ok(st.players[me].held.cooked, 'held marked cooked')
+  ok(intent(st, me, { type: 'move', station: 'service' }).ok, 'move to service')
+  ok(st.orders.length >= 1, 'orders exist')
+  // put a matching customer first so the serve path is exercised deterministically
+  st.orders = [{ id: 777, recipeId: 'vanilla-sprinkles', recipe: st.level.recipes.find(r => r.id === 'vanilla-sprinkles'), customer: '🧑', patienceTotal: 40000, patienceLeft: 40000 }]
+  const order = st.orders[0]
+  ok(G.heldMatchesRecipe(st.players[me].held, order.recipe), 'has matching order')
+  const before = st.levelScore
+  ok(intent(st, me, { type: 'serve', orderId: order.id }).ok, 'serve matching order')
+  ok(st.levelScore > before, 'score increased')
+  eq(st.served, 1, 'served 1')
+  eq(st.tools.service.dirty, 1, 'one plate dirty')
+
+  // dirty tools block prep
+  for (const id of st.order) st.players[id].station = null
+  st.tools.prep.clean = 0; st.tools.prep.dirty = 3
+  intent(st, me, { type: 'move', station: 'storage' })
+  intent(st, me, { type: 'takeBase', baseId: 'cone' })
+  intent(st, me, { type: 'move', station: 'prep' })
+  const blocked = intent(st, me, { type: 'add', addId: 'vanilla' })
+  ok(!blocked.ok, 'prep blocked with zero clean tools')
+  intent(st, me, { type: 'move', station: 'cleaning' })
+  const wash = intent(st, me, { type: 'wash', target: 'prep' })
+  ok(wash.ok, 'start wash')
+  ok(st.players[me].busy, 'player busy while washing')
+  ok(!intent(st, me, { type: 'move', station: 'storage' }).ok, 'cannot move while washing')
+  advance(st, 2400)
+  eq(st.players[me].busy, null, 'busy cleared after wash')
+  eq(st.tools.prep.clean, 3, 'prep tools cleaned')
+  eq(st.tools.prep.dirty, 0, 'dirty cleared')
+}
+
+// ---------- level 1: burn and clear ----------
+{
+  const st = makePlaying(0, 1)
+  const me = 'h1'
+  intent(st, me, { type: 'takeBase', baseId: 'cone' })
+  intent(st, me, { type: 'move', station: 'prep' })
+  intent(st, me, { type: 'add', addId: 'chocolate' })
+  intent(st, me, { type: 'move', station: 'cook' })
+  intent(st, me, { type: 'place' })
+  advance(st, 2600)
+  eq(st.slots[0].state, 'ready', 'ready')
+  advance(st, 18500)
+  eq(st.slots[0].state, 'burnt', 'burns after hold time')
+  ok(intent(st, me, { type: 'clearSlot', slot: 0 }).ok, 'clear burnt')
+  eq(st.slots[0], null, 'slot empty after clear')
+  eq(st.wasted, 1, 'wasted counted')
+}
+
+// ---------- station capacity & level 2 ----------
+{
+  const st = makePlaying(0, 2)
+  eq(st.players['h1'].station, 'storage', 'p1 at storage')
+  eq(st.players['p1'].station, 'prep', 'p2 at prep')
+  const res = intent(st, 'p1', { type: 'move', station: 'storage' })
+  ok(!res.ok, 'storage cap 1 rejects second chef')
+  ok(res.error.includes('full'), 'full error message')
+  intent(st, 'p1', { type: 'move', station: 'cleaning' })
+  eq(st.players['p1'].station, 'cleaning', 'p2 moved to free station')
+  ok(intent(st, 'h1', { type: 'move', station: 'prep' }).ok, 'p1 can move to free prep')
+}
+{
+  const st = makePlaying(1, 3)
+  // all 3 seated: storage, prep, prep (prep cap 2)
+  const stations = st.order.map(id => st.players[id].station)
+  eq(stations[0], 'storage', 'L2 p1 storage')
+  eq(stations[1], 'prep', 'L2 p2 prep')
+  eq(stations[2], 'prep', 'L2 p3 second prep slot')
+  const me = 'h1'
+  intent(st, me, { type: 'takeBase', baseId: 'bread' })
+  intent(st, me, { type: 'move', station: 'cook' })
+  ok(intent(st, me, { type: 'place' }).ok === false, 'plain bread cannot cook')
+  for (const id of st.order) st.players[id].station = null
+  intent(st, me, { type: 'move', station: 'prep' })
+  intent(st, me, { type: 'add', addId: 'cheese' })
+  ok(intent(st, me, { type: 'place' }).ok === false, 'place rejected from prep station')
+  intent(st, me, { type: 'move', station: 'cook' })
+  const one = intent(st, me, { type: 'place' })
+  ok(!one.ok, 'one filling rejected at press')
+  intent(st, me, { type: 'move', station: 'prep' })
+  ok(intent(st, me, { type: 'add', addId: 'ham' }).ok, 'second filling accepted')
+  intent(st, me, { type: 'move', station: 'cook' })
+  ok(intent(st, me, { type: 'place' }).ok, 'two fillings cook')
+  advance(st, 4300)
+  ok(intent(st, me, { type: 'take', slot: 0 }).ok, 'take toastie')
+  ok(G.buildName(st.level, st.players[me].held).includes('Cheese & Ham'), 'toastie name built')
+  intent(st, me, { type: 'move', station: 'service' })
+  st.queue = []
+  st.orders = [{ id: 555, recipeId: 'cheese-ham', recipe: st.level.recipes.find(r => r.id === 'cheese-ham'), customer: '🧑', patienceTotal: 40000, patienceLeft: 40000 }]
+  ok(intent(st, me, { type: 'serve', orderId: 555 }).ok, 'serve matching toastie')
+  eq(st.phase, 'levelComplete', 'toastie level completes')
+}
+
+// ---------- level 3: six stations, finish, cooked matching ----------
+{
+  const st = makePlaying(2, 1)
+  eq(st.level.stations.length, 6, 'pizza has 6 stations')
+  eq(st.players['h1'].station, 'storage', 'pizza starts storage')
+  const me = 'h1'
+  ok(intent(st, me, { type: 'takeBase', baseId: 'dough' }).ok, 'take dough')
+  ok(intent(st, me, { type: 'move', station: 'prep' }).ok, 'move prep')
+  ok(intent(st, me, { type: 'move', station: 'cook' }).ok, 'move cook')
+  ok(!intent(st, me, { type: 'place' }).ok, 'no sauce/cheese rejected')
+  intent(st, me, { type: 'move', station: 'prep' })
+  ok(intent(st, me, { type: 'add', addId: 'tomato' }).ok, 'add sauce')
+  ok(intent(st, me, { type: 'add', addId: 'mozzarella' }).ok, 'add cheese')
+  ok(intent(st, me, { type: 'add', addId: 'pepperoni' }).ok, 'add pepperoni')
+  ok(intent(st, me, { type: 'add', addId: 'mushroom' }).ok, 'add second topping')
+  const thirdTop = intent(st, me, { type: 'add', addId: 'olive' })
+  ok(!thirdTop.ok, 'third topping rejected')
+  ok(intent(st, me, { type: 'move', station: 'cook' }).ok, 'move cook')
+  ok(intent(st, me, { type: 'place' }).ok, 'place pizza')
+  advance(st, 5100)
+  ok(intent(st, me, { type: 'take', slot: 0 }).ok, 'take pizza')
+  ok(intent(st, me, { type: 'move', station: 'finish' }).ok, 'move finish')
+  ok(intent(st, me, { type: 'finish', addId: 'basil' }).ok, 'add basil')
+  const again = intent(st, me, { type: 'finish', addId: 'chilli' })
+  ok(!again.ok, 'second finish rejected')
+  ok(G.buildName(st.level, st.players[me].held).includes('Basil'), 'finish appears in name')
+  // force a matching order of r3
+  st.orders = [{ id: 999, recipeId: 'r3', recipe: st.level.recipes.find(r => r.id === 'r3'), customer: '🧑', patienceTotal: 40000, patienceLeft: 40000 }]
+  st.queue = []
+  ok(intent(st, me, { type: 'move', station: 'service' }).ok, 'move service')
+  ok(intent(st, me, { type: 'serve', orderId: 999 }).ok, 'serve finished pizza')
+  eq(st.phase, 'levelComplete', 'level completes after last order when queue empty')
+  ok(st.results && st.results.stars, 'results has stars')
+}
+
+// ---------- completion, next levels, finished ----------
+{
+  const st = makePlaying(0, 1)
+  const me = 'h1'
+  // cheat-serve all queue orders
+  st.queue = []
+  st.orders = []
+  st.ordersSpawned = 6
+  st.served = 6
+  st.levelScore = 60
+  st.timeLeft = 30000
+  G.tick(st, 100)
+  eq(st.phase, 'levelComplete', 'completes when queue and orders empty')
+  ok(st.totalScore > 60, 'total score includes time bonus')
+  eq(st.history.length, 1, 'history recorded')
+  ok(G.nextLevel(st).ok, 'next level from 1')
+  eq(st.levelIndex, 1, 'now level 2')
+  eq(st.phase, 'playing', 'level 2 playing')
+  // skip to finished
+  st.levelIndex = 2
+  G.tick(st, 100)
+  st.phase = 'levelComplete'
+  G.nextLevel(st)
+  eq(st.phase, 'finished', 'finished after last level')
+}
+
+// ---------- failure conditions ----------
+{
+  const st = makePlaying(0, 1)
+  st.timeLeft = 50
+  G.tick(st, 100)
+  eq(st.phase, 'failed', 'time out fails')
+  eq(st.results.reason, 'time', 'reason time')
+  ok(G.retryLevel(st).ok, 'retry starts level')
+  eq(st.phase, 'playing', 'playing after retry')
+}
+{
+  const st = makePlaying(0, 1)
+  st.queue = []
+  const r = st.level.recipes.find(x => x.id === 'vanilla')
+  st.orders = [1, 2, 3, 4].map(id => ({ id, recipeId: 'vanilla', recipe: r, customer: '🧑', patienceTotal: 1000, patienceLeft: 1000 }))
+  G.tick(st, 600)
+  G.tick(st, 600)
+  eq(st.phase, 'failed', 'four walkouts fail the level')
+  eq(st.results.reason, 'walkouts', 'walkout fail reason')
+}
+
+// ---------- snapshot ----------
+{
+  const st = makePlaying(2, 2)
+  const snap = G.makeSnapshot(st)
+  const json = JSON.stringify(snap)
+  ok(json.length > 100, 'snapshot serializes')
+  ok(json.length < 16000, `snapshot compact (${json.length} bytes)`)
+  ok(!('recipes' in (snap.level || {})), 'snapshot omits recipe list')
+  ok(snap.players[st.hostId].station, 'snapshot has host station')
+}
+
+// ---------- presence ----------
+{
+  const st = makePlaying(0, 2)
+  st.players.p1.lastSeen = Date.now() - 20000
+  G.prunePresence(st, Date.now())
+  eq(st.players.p1.connected, false, 'silent player marked disconnected')
+  eq(st.players.p1.station, null, 'disconnected frees station')
+  st.players.p1.lastSeen = Date.now() - 61000
+  G.prunePresence(st, Date.now())
+  ok(!st.players.p1, 'stale player removed')
+  ok(!!st.players.h1, 'host never pruned')
+}
+
+const summary = document.getElementById('summary')
+const list = document.getElementById('out')
+summary.textContent = failed ? `${failed} FAILED of ${out.length}` : `All ${out.length} checks passed`
+summary.className = failed ? 'fail' : 'pass'
+list.innerHTML = out.map(t => `<li class="${t.pass ? 'pass' : 'fail'}">${t.pass ? 'PASS' : 'FAIL'} — ${t.msg}</li>`).join('')
+window.__testResult = { failed, total: out.length, out }
+</script>
+</body>
+</html>

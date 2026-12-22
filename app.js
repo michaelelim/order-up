@@ -1,0 +1,1620 @@
+import qrcode from './vendor/qrcode.mjs'
+import { openRoom, genCode, genId, roomUrl, parseJoinPayload } from './net.js'
+import * as G from './game.js'
+
+const app = document.getElementById('app')
+const toastEl = document.getElementById('toast')
+
+/* ------------------------------------------------------------------ */
+/* tiny helpers                                                        */
+/* ------------------------------------------------------------------ */
+
+const $ = sel => document.querySelector(sel)
+function esc(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+}
+function initials(name) {
+  const parts = String(name || '?').trim().split(/\s+/)
+  return (parts.map(w => w[0] || '').join('').slice(0, 2) || '?').toUpperCase()
+}
+function fmtTime(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000))
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+function fmtSec(ms) {
+  return (Math.max(0, ms) / 1000).toFixed(1) + 's'
+}
+function clampPct(n) { return Math.max(0, Math.min(100, n * 100)) }
+function patch(el, html) {
+  if (!el) return
+  if (el._html !== html) { el.innerHTML = html; el._html = html }
+}
+let toastTimer = 0
+function toast(msg) {
+  if (!toastEl) return
+  toastEl.textContent = msg
+  toastEl.hidden = false
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => { toastEl.hidden = true }, 2600)
+}
+
+/* ------------------------------------------------------------------ */
+/* localStorage                                                        */
+/* ------------------------------------------------------------------ */
+
+function loadName() { try { return localStorage.getItem('orderup-name') || '' } catch (e) { return '' } }
+function saveName(name) { try { localStorage.setItem('orderup-name', String(name || '').trim().slice(0, 18)) } catch (e) {} }
+function playerKey(code) { return 'orderup-player-' + String(code || '').toUpperCase() }
+function loadPlayerRecord(code) {
+  try {
+    const rec = JSON.parse(localStorage.getItem(playerKey(code)) || 'null')
+    return rec && typeof rec.id === 'string' && rec.id ? rec : null
+  } catch (e) { return null }
+}
+function savePlayerRecord(code, name, id) {
+  try { localStorage.setItem(playerKey(code), JSON.stringify({ name, id, at: Date.now() })) } catch (e) {}
+}
+function clearPlayerRecord(code) {
+  try { localStorage.removeItem(playerKey(code)) } catch (e) {}
+}
+
+/* ------------------------------------------------------------------ */
+/* sound                                                               */
+/* ------------------------------------------------------------------ */
+
+let actx = null
+function unlockAudio() {
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)()
+    if (actx && actx.state === 'suspended') actx.resume()
+  } catch (e) {}
+}
+function beep(freq, offset = 0, dur = 0.12, type = 'sine', vol = 0.055) {
+  if (!actx) return
+  try {
+    const t0 = actx.currentTime + offset
+    const osc = actx.createOscillator()
+    const gain = actx.createGain()
+    osc.type = type
+    osc.frequency.setValueAtTime(freq, t0)
+    gain.gain.setValueAtTime(0.0001, t0)
+    gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.012)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
+    osc.connect(gain).connect(actx.destination)
+    osc.start(t0)
+    osc.stop(t0 + dur + 0.03)
+  } catch (e) {}
+}
+function sfx(type) {
+  switch (type) {
+    case 'newOrder': beep(660, 0, 0.09); beep(880, 0.09, 0.12); break
+    case 'served': beep(660, 0, 0.09); beep(990, 0.09, 0.1); beep(1320, 0.19, 0.2); break
+    case 'walkout': beep(200, 0, 0.18, 'sawtooth', 0.05); beep(150, 0.16, 0.26, 'sawtooth', 0.05); break
+    case 'burn': beep(110, 0, 0.3, 'sawtooth', 0.04); break
+    case 'levelStart': beep(523, 0, 0.1); beep(659, 0.1, 0.1); beep(784, 0.2, 0.2); break
+    case 'levelComplete': [523, 659, 784, 1047].forEach((f, i) => beep(f, i * 0.12, 0.22)); break
+    case 'failed': [400, 330, 260].forEach((f, i) => beep(f, i * 0.16, 0.22, 'triangle')); break
+    case 'finished': [523, 659, 784, 1047, 1319].forEach((f, i) => beep(f, i * 0.13, 0.3)); break
+    case 'washed': beep(1000, 0, 0.06); beep(1300, 0.07, 0.09); break
+    case 'placed': beep(330, 0, 0.08, 'triangle'); break
+    case 'taken': beep(520, 0, 0.07, 'triangle'); break
+    case 'washStart': beep(300, 0, 0.1, 'triangle'); break
+    case 'error': beep(220, 0, 0.12, 'square', 0.035); break
+  }
+}
+document.addEventListener('pointerdown', unlockAudio, { passive: true })
+
+/* ------------------------------------------------------------------ */
+/* app state                                                           */
+/* ------------------------------------------------------------------ */
+
+let mode = 'home' // 'home' | 'host' | 'player'
+let host = null
+let guest = null
+let bootBroker = null
+const ui = { viewKey: '', lastEventSeq: -1, name: loadName() }
+
+/* ------------------------------------------------------------------ */
+/* QR                                                                  */
+/* ------------------------------------------------------------------ */
+
+function qrSvg(url, cellSize = 4) {
+  try {
+    const qr = qrcode(0, 'M')
+    qr.addData(url)
+    qr.make()
+    return qr.createSvgTag({ cellSize, margin: 2, scalable: true })
+  } catch (e) { return '' }
+}
+
+function showQrFull() {
+  const code = host ? host.code : guest ? guest.code : ''
+  if (!code) return
+  const existing = document.getElementById('qr-full')
+  if (existing) { existing.remove(); return }
+  const broker = host ? host.broker : (guest && guest.broker != null ? guest.broker : 0)
+  const url = roomUrl(code, broker)
+  const el = document.createElement('div')
+  el.id = 'qr-full'
+  el.setAttribute('role', 'dialog')
+  el.setAttribute('aria-label', 'Room QR code')
+  el.innerHTML = `
+    <div class="qr-big">${qrSvg(url, 10)}</div>
+    <div class="qr-join-code">${esc(code)}</div>
+    <div class="qr-url">${esc(url)}</div>
+    <div class="qr-close">Tap anywhere to close</div>`
+  el.addEventListener('click', () => el.remove())
+  document.body.appendChild(el)
+  const onKey = e => { if (e.key === 'Escape') { el.remove(); document.removeEventListener('keydown', onKey) } }
+  document.addEventListener('keydown', onKey)
+}
+
+/* ------------------------------------------------------------------ */
+/* QR scanner                                                          */
+/* ------------------------------------------------------------------ */
+
+const scan = { active: false, stream: null, raf: 0, last: 0, onKey: null }
+
+async function openScanner() {
+  if (scan.active) return
+  if (!window.jsQR) { toast('QR scanning is not available here. Type the room code instead.'); return }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    toast('This browser cannot open the camera. Type the room code instead.'); return
+  }
+  scan.active = true
+  const el = document.createElement('div')
+  el.id = 'scanner'
+  el.setAttribute('role', 'dialog')
+  el.setAttribute('aria-label', 'Scan a room QR code')
+  el.innerHTML = `
+    <video id="scan-video" playsinline muted autoplay></video>
+    <div class="scan-overlay">
+      <div class="scan-copy"><strong>Scan the host's QR code</strong><span>Line the code up inside the frame</span></div>
+      <div class="scan-frame" aria-hidden="true"></div>
+      <button class="btn scan-cancel" data-scan-cancel>Cancel</button>
+    </div>
+    <canvas id="scan-canvas" hidden></canvas>`
+  el.addEventListener('click', e => { if (e.target.closest('[data-scan-cancel]')) closeScanner() })
+  document.body.appendChild(el)
+  document.body.classList.add('scan-open')
+  const onKey = e => { if (e.key === 'Escape') closeScanner() }
+  document.addEventListener('keydown', onKey)
+  scan.onKey = onKey
+  try {
+    scan.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    })
+    if (!scan.active) { scan.stream.getTracks().forEach(t => t.stop()); return }
+    const video = document.getElementById('scan-video')
+    video.srcObject = scan.stream
+    await video.play()
+    scan.raf = requestAnimationFrame(scanTick)
+  } catch (err) {
+    closeScanner()
+    toast('Camera not available. Type the room code instead.')
+  }
+}
+
+function scanTick() {
+  if (!scan.active) return
+  const now = Date.now()
+  if (now - scan.last < 120) { scan.raf = requestAnimationFrame(scanTick); return }
+  scan.last = now
+  const video = document.getElementById('scan-video')
+  const canvas = document.getElementById('scan-canvas')
+  if (video && canvas && video.readyState >= 2 && video.videoWidth) {
+    const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight))
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (ctx) {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
+      const found = window.jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })
+      if (found) {
+        const payload = parseJoinPayload(found.data)
+        if (payload.code) {
+          closeScanner()
+          const nameEl = document.getElementById('name')
+          const name = nameEl ? nameEl.value.trim() : ui.name
+          saveName(name)
+          joinRoom(payload.code, { broker: payload.broker, fixed: payload.broker != null, name })
+          return
+        }
+      }
+    }
+  }
+  scan.raf = requestAnimationFrame(scanTick)
+}
+
+function closeScanner() {
+  if (!scan.active && !document.getElementById('scanner')) return
+  scan.active = false
+  if (scan.raf) { cancelAnimationFrame(scan.raf); scan.raf = 0 }
+  if (scan.stream) {
+    try { scan.stream.getTracks().forEach(t => t.stop()) } catch (e) {}
+    scan.stream = null
+  }
+  const el = document.getElementById('scanner')
+  if (el) el.remove()
+  document.body.classList.remove('scan-open')
+  if (scan.onKey) { document.removeEventListener('keydown', scan.onKey); scan.onKey = null }
+}
+
+/* ------------------------------------------------------------------ */
+/* home                                                                */
+/* ------------------------------------------------------------------ */
+
+function renderHome(prefillCode = '', note = '') {
+  mode = 'home'
+  host = null
+  guest = null
+  document.body.classList.remove('in-game')
+  ui.viewKey = 'home'
+  const params = new URLSearchParams(location.search)
+  const b = params.get('b')
+  bootBroker = b != null && /^\d+$/.test(b) ? Number(b) : null
+  app.innerHTML = `
+    <div class="screen home">
+      <div class="home-top">
+        <div class="brand-hero">
+          <div class="mark">🍳</div>
+          <div class="kicker">A co-op kitchen relay for phones</div>
+          <h1>Order Up!</h1>
+          <p class="lead">One kitchen, one team, a crowd of hungry customers. Pick a station, pass dishes down the line and feed everyone before time runs out.</p>
+          <div class="home-points">
+            <span>📱 Phones are the controllers</span>
+            <span>🧽 Wash up or the line jams</span>
+            <span>🍕 Three escalating menus</span>
+          </div>
+        </div>
+        <div class="panel home-panel">
+          <div class="field">
+            <label for="name">Your chef name</label>
+            <input id="name" type="text" maxlength="18" autocomplete="nickname" placeholder="e.g. Alex" value="${esc(ui.name)}">
+          </div>
+          <div class="divider">Join a kitchen</div>
+          <div class="field">
+            <label for="code">Room code</label>
+            <input id="code" class="code-input" type="text" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABC123" value="${esc(prefillCode)}">
+          </div>
+          <button class="btn primary big" data-act="join-room">Join room</button>
+          <button class="btn scan-btn" data-act="scan-qr">📷 Scan QR code</button>
+          <p class="hint">Point your camera at the host's screen, or just type the 6-character code.</p>
+        </div>
+      </div>
+      <div class="host-cta">
+        <div class="divider">Hosting?</div>
+        <button class="btn host-btn big" data-act="host-room">Open a kitchen 🍽️</button>
+        <p class="hint">The host's screen is the game board and the referee. Keep that tab open and awake — closing or reloading it ends the room for everyone.</p>
+      </div>
+      ${note ? `<p class="home-note">${esc(note)}</p>` : ''}
+    </div>`
+  if (prefillCode) { const c = $('#code'); if (c) c.focus() } else { const n = $('#name'); if (n) n.focus() }
+}
+
+/* ------------------------------------------------------------------ */
+/* host                                                                */
+/* ------------------------------------------------------------------ */
+
+const HEARTBEAT_MS = 900
+const SNAP_MS = 200
+
+function createHostRoom() {
+  const nameEl = $('#name')
+  const name = (nameEl && nameEl.value.trim()) || ui.name || 'Chef'
+  ui.name = name
+  saveName(name)
+  const code = genCode()
+  const id = genId()
+  const st = G.newState(id, code)
+  st.hostName = name
+  G.addPlayer(st, id, name, true)
+  const net = openRoom({ code, id, broker: 0 })
+  host = {
+    code, id, net, state: st, tickTimer: 0, lastTick: performance.now(),
+    lastSnap: 0, broker: 0, qrBroker: -1, qrHtml: '', wakeLock: null,
+    disconnected: false, ending: false, lastLobbyKey: ''
+  }
+  mode = 'host'
+  ui.lastEventSeq = -1
+  history.replaceState(null, '', location.pathname)
+  const self = host
+  net.onIntent((msg, from) => { if (host === self) hostOnIntent(from, msg) })
+  net.onEvent(() => {})
+  net.onOpen(b => {
+    if (host !== self) return
+    self.broker = b
+    self.disconnected = false
+    self.qrBroker = -1
+    hostPushSnap(true)
+    requestWakeLock()
+    if (mode === 'host') updateHost(true)
+  })
+  net.onClose(() => {
+    if (host === self && !self.ending) { self.disconnected = true; updateHost(false) }
+  })
+  host.lastTick = performance.now()
+  host.tickTimer = setInterval(hostLoop, 100)
+  updateHost(true)
+}
+
+function hostLoop() {
+  if (!host) return
+  const now = performance.now()
+  const dt = now - host.lastTick
+  host.lastTick = now
+  const st = host.state
+  G.prunePresence(st, Date.now())
+  G.tick(st, dt)
+  // snapshots: every ~200ms while playing, heartbeat otherwise
+  const t = Date.now()
+  if (st.phase === 'playing') hostPushSnap(false)
+  else if (t - host.lastSnap >= HEARTBEAT_MS) hostPushSnap(true)
+  updateHost(false)
+}
+
+function hostPushSnap(force) {
+  if (!host) return
+  const now = Date.now()
+  const playing = host.state.phase === 'playing'
+  if (!force && playing && now - host.lastSnap < SNAP_MS) return
+  if (!force && !playing && now - host.lastSnap < HEARTBEAT_MS) return
+  host.lastSnap = now
+  host.net.sendSnap(G.makeSnapshot(host.state))
+}
+
+function hostOnIntent(from, msg) {
+  if (!host || !msg) return
+  const st = host.state
+  if (msg.type === 'join') {
+    const res = G.addPlayer(st, from, msg.name, from === st.hostId)
+    if (!res.ok && res.full) {
+      host.net.sendEvent({ type: 'room_full', max: G.MAX_PLAYERS }, from)
+      return
+    }
+    G.touchPlayer(st, from)
+    host.net.sendSnap(G.makeSnapshot(st), from)
+    hostPushSnap(true)
+    updateHost(false)
+    return
+  }
+  if (msg.type === 'ping') { G.touchPlayer(st, from); return }
+  const res = G.applyIntent(st, from, msg)
+  if (!res.ok) host.net.sendEvent({ type: 'err', msg: res.error }, from)
+  hostPushSnap(true)
+  updateHost(false)
+}
+
+function hostChefIntent(msg) {
+  if (!host) return
+  const res = G.applyIntent(host.state, host.id, msg)
+  if (!res.ok) { toast(res.error); sfx('error') }
+  hostPushSnap(true)
+  updateHost(false)
+}
+
+function hostCommand(cmd) {
+  if (!host) return
+  const st = host.state
+  let res = { ok: true }
+  if (cmd === 'toggle-host-plays') G.setHostPlays(st, !st.hostPlays)
+  else if (cmd.act === 'pick-level') res = G.selectLevel(st, cmd.index)
+  else if (cmd === 'start-level') res = G.startLevel(st, st.selectedLevel)
+  else if (cmd === 'next-level') res = G.nextLevel(st)
+  else if (cmd === 'retry-level') res = G.retryLevel(st)
+  else if (cmd === 'play-again') res = G.playAgain(st)
+  else if (cmd === 'host-lobby') res = G.backToLobby(st)
+  if (!res.ok && res.error) { toast(res.error); sfx('error'); return }
+  hostPushSnap(true)
+  updateHost(true)
+}
+
+function endHost(notify) {
+  if (!host) return
+  const h = host
+  h.ending = true
+  if (h.tickTimer) clearInterval(h.tickTimer)
+  try { if (h.wakeLock) h.wakeLock.release() } catch (e) {}
+  if (notify) {
+    try { h.net.sendEvent({ type: 'ended' }) } catch (e) {}
+    // give the relay a moment to pass the goodbye on before closing the socket
+    setTimeout(() => { try { h.net.close() } catch (e) {} }, 450)
+  } else {
+    try { h.net.close() } catch (e) {}
+  }
+  host = null
+  history.replaceState(null, '', location.pathname)
+  renderHome()
+}
+
+async function requestWakeLock() {
+  if (mode !== 'host' || !host || !('wakeLock' in navigator)) return
+  try {
+    if (!host.wakeLock) {
+      host.wakeLock = await navigator.wakeLock.request('screen')
+      host.wakeLock.addEventListener('release', () => { if (host) host.wakeLock = null })
+    }
+  } catch (e) {}
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return
+  if (mode === 'host') requestWakeLock()
+  if (mode === 'player' && guest && guest.net) guest.net.sendIntent({ type: 'join', name: guest.name })
+})
+window.addEventListener('focus', () => {
+  if (mode === 'player' && guest && guest.net) guest.net.sendIntent({ type: 'join', name: guest.name })
+})
+
+/* -------------------------- host views ---------------------------- */
+
+function updateHost(force) {
+  if (!host) return
+  const snap = G.makeSnapshot(host.state)
+  maybeSound(snap)
+  const key = 'host-' + snap.phase
+  if (ui.viewKey !== key || force) {
+    ui.viewKey = key
+    app.innerHTML = buildHostView(snap)
+    if (snap.phase === 'playing') refreshChefParts(snap, 'host')
+  }
+  if (snap.phase === 'lobby') updateHostLobby(snap)
+  else if (snap.phase === 'playing') updateHostPlaying(snap)
+}
+
+function buildHostView(snap) {
+  if (snap.phase === 'lobby') return buildHostLobby(snap)
+  if (snap.phase === 'playing') return buildHostPlayingShell(snap)
+  if (snap.phase === 'levelComplete') return buildHostResult(snap, 'levelComplete')
+  if (snap.phase === 'failed') return buildHostResult(snap, 'failed')
+  return buildHostFinished(snap)
+}
+
+function crewHTML(snap, compact = false) {
+  const players = snap.order.map(id => snap.players[id]).filter(Boolean)
+  if (!players.length) return `<p class="hint">No chefs yet. Turn on "Play on this device" below or let a phone join.</p>`
+  return players.map(p => `
+    <span class="crew-chip ${p.connected ? '' : 'off'}" style="--c:${p.color}">
+      <i class="dot"></i>${esc(p.name)}${p.isHost && snap.hostPlays ? ' <span class="crown" title="Host is playing">👑</span>' : ''}${p.connected ? '' : ' <small>offline</small>'}
+    </span>`).join('')
+}
+
+function levelPickHTML(snap) {
+  return G.LEVELS.map((lv, i) => `
+    <button class="level-card ${snap.selectedLevel === i ? 'active' : ''}" data-act="pick-level" data-index="${i}">
+      <span class="level-emoji">${lv.icon}</span>
+      <span class="level-info">
+        <b>Level ${i + 1} · ${esc(lv.name)}</b>
+        <small>${lv.quota} customers · ${fmtTime(lv.timeSec * 1000)} · ${lv.stations.length} stations</small>
+      </span>
+    </button>`).join('')
+}
+
+function buildHostLobby(snap) {
+  return `
+  <div class="screen lobby">
+    <header class="topbar">
+      <div class="brand"><span class="logo">🍳</span><div><b>Order Up!</b><span class="muted">host board</span></div></div>
+      <button class="btn small ghost" data-act="end-room">Close room</button>
+    </header>
+    <div class="lobby-grid">
+      <section class="panel join-panel">
+        <div class="kicker">Room code</div>
+        <div class="code-big">${esc(snap.code)}</div>
+        <div class="qr-box" id="lobby-qr"></div>
+        <div class="join-actions">
+          <button class="btn small" data-act="copy-link">Copy invite link</button>
+          <button class="btn small ghost" data-act="show-qr">Big QR</button>
+        </div>
+        <p class="hint">Scan the QR with a phone camera, or open this page on the phone and type the code. No app, no account.</p>
+      </section>
+      <section class="panel lobby-main">
+        <div class="kicker">Kitchen crew</div>
+        <h1 id="lobby-count">Kitchen is open</h1>
+        <div id="lobby-crew" class="crew">${crewHTML(snap)}</div>
+        <div class="setting-row">
+          <button class="toggle-btn" data-act="toggle-host-plays">
+            <span class="toggle-dot ${snap.hostPlays ? 'on' : ''}"></span>
+            Play as a chef on this device
+          </button>
+          <span class="hint">${snap.hostPlays ? 'Your controls appear beside the board.' : 'You are just refereeing this round.'}</span>
+        </div>
+        <div class="setting-label">Start at</div>
+        <div id="lobby-levels" class="level-list">${levelPickHTML(snap)}</div>
+        <button class="btn primary big start-btn" id="start-btn" data-act="start-level">Start level 1</button>
+        <p class="hint">Only the host starts the round. Reloading or closing this tab ends the room for everyone.</p>
+      </section>
+    </div>
+    <section class="how-row">
+      <div class="how-card"><b>1 · Pick a station</b><span>Every station fits a set number of chefs. Tap a location to move there.</span></div>
+      <div class="how-card"><b>2 · Follow the flow</b><span>Storage → Prep → Cooking → Service. Prep tools and plates get dirty as you use them.</span></div>
+      <div class="how-card"><b>3 · Wash up</b><span>When tools run out, someone walks to Cleaning and washes that station's tools.</span></div>
+      <div class="how-card"><b>4 · Beat the clock</b><span>Serve every customer before their patience runs out. Burnt food clogs the cooking slots.</span></div>
+    </section>
+  </div>`
+}
+
+function updateHostLobby(snap) {
+  const count = snap.order.filter(id => snap.players[id]?.connected).length
+  patch($('#lobby-crew'), crewHTML(snap))
+  const countEl = $('#lobby-count')
+  if (countEl) {
+    const txt = count === 0 ? 'Waiting for chefs…' : `${count} chef${count === 1 ? '' : 's'} ready`
+    if (countEl.textContent !== txt) countEl.textContent = txt
+  }
+  patch($('#lobby-levels'), levelPickHTML(snap))
+  const btn = $('#start-btn')
+  if (btn) {
+    const lv = G.LEVELS[snap.selectedLevel] || G.LEVELS[0]
+    btn.disabled = count === 0
+    const txt = count === 0 ? 'Waiting for a chef…' : `Start level ${snap.selectedLevel + 1} · ${lv.name}`
+    if (btn.textContent !== txt) btn.textContent = txt
+  }
+  const qrBox = $('#lobby-qr')
+  if (qrBox && host && (host.qrBroker !== host.broker || !host.qrHtml)) {
+    host.qrBroker = host.broker
+    host.qrHtml = qrSvg(roomUrl(host.code, host.broker), 4)
+  }
+  if (qrBox && host) patch(qrBox, host.qrHtml)
+  const toggle = document.querySelector('.toggle-btn')
+  if (toggle) {
+    const dot = toggle.querySelector('.toggle-dot')
+    if (dot) dot.classList.toggle('on', !!snap.hostPlays)
+  }
+  const disc = $('.conn-warn')
+  if (host && host.disconnected && !disc) {
+    const top = $('.topbar')
+    if (top && !top.querySelector('.conn-warn')) {
+      const w = document.createElement('span')
+      w.className = 'conn-warn'
+      w.textContent = 'Reconnecting to relay…'
+      top.appendChild(w)
+    }
+  } else if (disc && host && !host.disconnected) disc.remove()
+}
+
+function minimapHTML(snap, myId, big = false) {
+  const level = snap.level
+  if (!level) return ''
+  const players = snap.order.map(id => snap.players[id]).filter(p => p && p.connected)
+  const nodes = level.stations.map(st => {
+    const here = players.filter(p => p.station === st.id)
+    const mine = myId && here.some(p => p.id === myId)
+    const full = here.length >= st.cap
+    const dots = here.map(p => `<span class="mm-dot" style="--c:${p.color}" title="${esc(p.name)}">${esc(initials(p.name))}</span>`).join('')
+    return `
+      <div class="mm-node ${mine ? 'mine' : ''} ${full ? 'full' : ''}" data-station="${st.id}">
+        <div class="mm-head"><span class="mm-ico">${st.icon}</span><span class="mm-name">${esc(st.name)}</span></div>
+        <div class="mm-dots">${dots || '<span class="mm-empty">·</span>'}</div>
+        <span class="mm-cap">${here.length}/${st.cap}</span>
+      </div>`
+  }).join('')
+  const bench = players.filter(p => !p.station || !level.stations.some(s => s.id === p.station))
+  const benchDots = bench.map(p => `<span class="mm-dot" style="--c:${p.color}" title="${esc(p.name)}">${esc(initials(p.name))}</span>`).join('')
+  return `
+    <div class="mm-grid ${big ? 'big' : ''} cols-${Math.min(level.stations.length, 3)}">${nodes}</div>
+    ${bench.length ? `<div class="mm-bench"><span class="mm-bench-label">Bench</span>${benchDots}</div>` : ''}`
+}
+
+function pipsHTML(clean, dirty, maxShow = 6) {
+  const c = Math.min(clean, maxShow)
+  const d = Math.min(dirty, maxShow)
+  let out = ''
+  for (let i = 0; i < c; i++) out += '<i class="pip clean"></i>'
+  for (let i = 0; i < d; i++) out += '<i class="pip dirty"></i>'
+  if (clean > maxShow) out += `<span class="pip-more">+${clean - maxShow}</span>`
+  return `<span class="pips">${out || '<i class="pip dirty"></i>'}</span>`
+}
+
+function toolsHTML(snap) {
+  const lv = snap.level
+  return `
+    <div class="tool-row">
+      <span class="tool-label">Prep tools</span>
+      ${pipsHTML(snap.tools.prep.clean, snap.tools.prep.dirty)}
+      <span class="tool-num ${snap.tools.prep.clean === 0 ? 'zero' : ''}">${snap.tools.prep.clean} clean${snap.tools.prep.dirty ? ` · ${snap.tools.prep.dirty} dirty` : ''}</span>
+    </div>
+    <div class="tool-row">
+      <span class="tool-label">Plates & spoons</span>
+      ${pipsHTML(snap.tools.service.clean, snap.tools.service.dirty)}
+      <span class="tool-num ${snap.tools.service.clean === 0 ? 'zero' : ''}">${snap.tools.service.clean} clean${snap.tools.service.dirty ? ` · ${snap.tools.service.dirty} dirty` : ''}</span>
+    </div>`
+}
+
+function boardSlotsHTML(snap) {
+  const lv = snap.level
+  const cards = snap.slots.map((slot, i) => {
+    if (!slot) return `<div class="slot empty"><span class="slot-num">${i + 1}</span><span class="slot-status">Empty</span></div>`
+    const icons = slot.item.icons.map(x => `<span>${x}</span>`).join('')
+    const cls = slot.state
+    return `
+      <div class="slot ${cls}">
+        <span class="slot-num">${i + 1}</span>
+        <div class="slot-item"><span class="slot-icons">${icons}</span><span class="slot-name">${esc(slot.item.name)}</span></div>
+        <div class="bar"><i class="bar-fill" data-slot-fill="${i}"></i></div>
+        <div class="slot-status" data-slot-status="${i}"></div>
+        ${cls === 'burnt' ? `<button class="btn small" data-act="clearSlot" data-slot="${i}">Scrape & toss</button>` : ''}
+      </div>`
+  }).join('')
+  return `<div class="slot-cards-inner">${cards}</div>`
+}
+
+function ticketsHTML(snap, opts = {}) {
+  if (!snap.orders.length) {
+    return `<div class="ticket ticket-empty">${snap.queueLen > 0 ? 'No one at the counter yet — customers are on their way.' : 'No customers waiting.'}</div>`
+  }
+  const list = [...snap.orders].sort((a, b) => a.id - b.id)
+  return list.map(o => `
+    <div class="ticket" data-ticket="${o.id}">
+      <div class="ticket-top">
+        <span class="customer" title="Customer">${o.customer}</span>
+        <span class="ticket-icons">${o.recipe.icons.map(x => `<span>${x}</span>`).join('')}</span>
+      </div>
+      <div class="ticket-name">${esc(o.recipe.name)}</div>
+      <div class="bar" data-patience="${o.id}"><i class="bar-fill"></i></div>
+    </div>`).join('')
+}
+
+function sideInfoHTML(snap) {
+  const lv = snap.level
+  return `
+    <div class="kicker">Host briefing</div>
+    <h2>${lv.icon} ${esc(lv.name)}</h2>
+    <p class="hint">${esc(lv.tagline || '')}</p>
+    <ul class="tip-list">${(lv.tips || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+    <div class="legend">
+      <div><i class="pip clean"></i> clean tool &nbsp; <i class="pip dirty"></i> dirty tool — wash at Cleaning</div>
+      <div>⏳ ${esc(lv.cookProgress)} &nbsp; ✅ ready &nbsp; 🔥 burnt</div>
+    </div>`
+}
+
+function buildHostPlayingShell(snap) {
+  const lv = snap.level
+  const chefName = snap.players[snap.hostId]?.name || 'Host'
+  return `
+  <div class="screen host">
+    <header class="host-head">
+      <div class="brand">
+        <span class="logo">🍳</span>
+        <div><b>Order Up!</b><span class="muted">Level ${snap.levelIndex + 1}/${snap.levelCount} · ${esc(lv.name)}</span></div>
+      </div>
+      <div class="hud">
+        <div class="hud-chip timer-chip"><span class="hud-ico">⏱️</span><b data-live="timer">–</b></div>
+        <div class="hud-chip"><span class="hud-ico">⭐</span><b data-live="score">0</b></div>
+        <div class="hud-chip"><span class="hud-ico">🛎️</span><b data-live="served">0</b><span>/</span><span data-live="quota">${lv.quota}</span></div>
+        <div class="hud-chip"><span class="hud-ico">😠</span><b data-live="walkouts">0</b><span>/</span>${lv.maxWalkouts}</div>
+        <div class="hud-chip"><span class="hud-ico">🔥</span><b data-live="streak">0</b><span>combo</span></div>
+      </div>
+      <div class="host-room">
+        <span class="room-pill">Room <b>${esc(snap.code)}</b></span>
+        <button class="btn small ghost" data-act="show-qr">QR</button>
+        <button class="btn small ghost" data-act="end-room">End</button>
+      </div>
+    </header>
+    <div class="host-grid ${snap.hostPlays ? 'with-chef' : 'solo-host'}">
+      <main class="board">
+        <section class="board-block orders-block">
+          <div class="block-head"><h2>Waiting customers</h2><span class="muted" data-live="queue"></span></div>
+          <div id="host-tickets" class="tickets board-tickets"></div>
+        </section>
+        <section class="board-block kitchen-block">
+          <div class="block-head"><h2>Kitchen floor</h2><span class="muted">minimap · one chef per spot at first</span></div>
+          <div id="board-minimap" class="minimap">${minimapHTML(snap, snap.hostId, true)}</div>
+          <div class="kitchen-meta">
+            <div id="board-tools" class="tools-box">${toolsHTML(snap)}</div>
+            <div id="board-slots" class="slot-cards">${boardSlotsHTML(snap)}</div>
+          </div>
+        </section>
+      </main>
+      ${snap.hostPlays ? `
+      <aside class="chef-card panel">
+        <div class="chef-head"><span class="kicker">You are cooking too</span><b class="chef-name"><i class="dot" style="--c:${snap.players[snap.hostId]?.color || '#e4572e'}"></i>${esc(chefName)}</b></div>
+        <div id="host-stations" class="loc-grid"></div>
+        <div id="host-hands"></div>
+        <div id="host-actions"></div>
+      </aside>` : `
+      <aside class="host-side panel">${sideInfoHTML(snap)}</aside>`}
+    </div>
+    <p class="host-foot">Host screen · keep this tab open and awake. Players join with code <b>${esc(snap.code)}</b>.</p>
+  </div>`
+}
+
+function updateHostPlaying(snap) {
+  const lv = snap.level
+  patch($('#host-tickets'), ticketsHTML(snap))
+  patch($('#board-minimap'), minimapHTML(snap, snap.hostId, true))
+  patch($('#board-tools'), toolsHTML(snap))
+  patch($('#board-slots'), boardSlotsHTML(snap))
+  if (snap.hostPlays) refreshChefParts(snap, 'host')
+  const warn = $('.conn-warn')
+  if (host && host.disconnected && !warn) {
+    const head = $('.host-head')
+    if (head) { const w = document.createElement('span'); w.className = 'conn-warn'; w.textContent = 'Reconnecting…'; head.appendChild(w) }
+  } else if (warn && host && !host.disconnected) warn.remove()
+  updateLive(app, snap, snap.hostId)
+}
+
+function resultStars(stars) {
+  return '★'.repeat(stars) + '☆'.repeat(Math.max(0, 3 - stars))
+}
+
+function buildHostResult(snap, kind) {
+  const r = snap.results || {}
+  const lv = snap.level
+  const last = snap.levelIndex + 1 >= snap.levelCount
+  if (kind === 'levelComplete') {
+    return `
+    <div class="screen result-screen">
+      <div class="result-card panel">
+        <div class="stars">${resultStars(r.stars || 1)}</div>
+        <div class="kicker">Level ${snap.levelIndex + 1} cleared</div>
+        <h1>Orders up! 🎉</h1>
+        <p class="sub">${esc(lv?.name || '')}</p>
+        <div class="stat-grid">
+          <div><b>${r.served}/${r.quota}</b><span>orders served</span></div>
+          <div><b>${r.walkouts}</b><span>walked out</span></div>
+          <div><b>+${r.servePoints}</b><span>serve points</span></div>
+          <div><b>+${r.timeBonus}</b><span>time bonus</span></div>
+          <div><b>${r.totalScore}</b><span>this level</span></div>
+          <div><b>${snap.totalScore}</b><span>overall score</span></div>
+        </div>
+        <div class="result-actions">
+          <button class="btn primary big" data-act="next-level">${last ? 'See final results 🏆' : 'Next level →'}</button>
+          <button class="btn ghost" data-act="host-lobby">Back to lobby</button>
+        </div>
+      </div>
+    </div>`
+  }
+  return `
+    <div class="screen result-screen">
+      <div class="result-card panel fail">
+        <div class="stars fail-mark">💥</div>
+        <div class="kicker">Level ${snap.levelIndex + 1} not cleared</div>
+        <h1>Kitchen chaos!</h1>
+        <p class="sub">${esc(r.text || G.FAIL_TEXT[r.reason] || 'The shift did not make it.')}</p>
+        <div class="stat-grid">
+          <div><b>${r.served}/${r.quota}</b><span>orders served</span></div>
+          <div><b>${r.walkouts}</b><span>walked out</span></div>
+          <div><b>${r.wasted}</b><span>burnt & tossed</span></div>
+          <div><b>${snap.totalScore}</b><span>overall score</span></div>
+        </div>
+        <div class="result-actions">
+          <button class="btn primary big" data-act="retry-level">Try again 🔁</button>
+          <button class="btn ghost" data-act="host-lobby">Back to lobby</button>
+        </div>
+      </div>
+    </div>`
+}
+
+function buildHostFinished(snap) {
+  const rows = snap.history.map(h => `
+    <div class="history-row">
+      <span class="history-icon">${h.icon || '🍽️'}</span>
+      <span class="history-name">${esc(h.name)}</span>
+      <span class="history-stars">${resultStars(h.stars)}</span>
+      <span class="history-score">${h.score} pts</span>
+    </div>`).join('')
+  return `
+    <div class="screen result-screen">
+      <div class="result-card panel win">
+        <div class="stars">🏆</div>
+        <div class="kicker">All ${snap.levelCount} levels cleared</div>
+        <h1>Service complete!</h1>
+        <p class="sub">The whole menu served. The kitchen can finally breathe.</p>
+        <div class="final-score"><b>${snap.totalScore}</b><span>total points</span></div>
+        <div class="history">${rows}</div>
+        <div class="result-actions">
+          <button class="btn primary big" data-act="play-again">Play again from level 1</button>
+          <button class="btn ghost" data-act="host-lobby">Back to lobby</button>
+        </div>
+      </div>
+    </div>`
+}
+
+/* ------------------------------------------------------------------ */
+/* player                                                              */
+/* ------------------------------------------------------------------ */
+
+function joinRoom(codeRaw, opts = {}) {
+  const code = String(codeRaw || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (code.length < 4) { toast('Enter a 4–6 character room code.'); return }
+  const rec = loadPlayerRecord(code)
+  const name = (opts.name && opts.name.trim()) || rec?.name || ui.name || 'Chef'
+  ui.name = name
+  saveName(name)
+  const id = rec?.id || genId()
+  savePlayerRecord(code, name, id)
+  const broker = opts.broker != null ? Number(opts.broker) : 0
+  const fixed = !!opts.fixed
+  if (guest) cleanupGuest()
+  const net = openRoom({ code, id, broker, fixedBroker: fixed })
+  guest = {
+    code, id, name, net, snap: null, lastSnap: Date.now(), lastNudge: 0,
+    broker, fixed, full: false, gone: false, joined: false, lastEventSeq: -1,
+    hello: 0, ping: 0, live: 0, ended: false
+  }
+  mode = 'player'
+  ui.lastEventSeq = -1
+  document.body.classList.add('in-game')
+  const query = '?room=' + encodeURIComponent(code) + (fixed ? '&b=' + broker : '')
+  try { history.replaceState(null, '', location.pathname + query) } catch (e) {}
+  net.onSnap(snap => playerOnSnap(snap))
+  net.onEvent(evt => playerOnEvent(evt))
+  net.onOpen(() => {
+    if (!guest) return
+    guest.net.sendIntent({ type: 'join', name: guest.name })
+  })
+  net.onClose(() => { if (guest) guest.netOffline = true })
+  const helloNow = () => {
+    if (!guest || guest.ended || !guest.net) return
+    const snap = guest.snap
+    if (!snap || !snap.players || !snap.players[guest.id]) {
+      guest.net.sendIntent({ type: 'join', name: guest.name })
+    }
+  }
+  helloNow()
+  guest.hello = setInterval(helloNow, 2500)
+  guest.ping = setInterval(() => {
+    if (guest && guest.net) { guest.net.sendIntent({ type: 'ping' }); guest.netOffline = false }
+  }, 4000)
+  guest.live = setInterval(() => {
+    if (!guest || guest.ended || guest.full) return
+    if (document.hidden) return
+    const now = Date.now()
+    const quiet = now - guest.lastSnap
+    if (quiet > 30000) {
+      if (!guest.gone) { guest.gone = true; updatePlayer(true) }
+      return
+    }
+    if (quiet > 8000 && now - guest.lastNudge > 2600) {
+      guest.lastNudge = now
+      if (guest.net) guest.net.sendIntent({ type: 'join', name: guest.name })
+    }
+  }, 1000)
+  updatePlayer(true)
+}
+
+function cleanupGuest() {
+  if (!guest) return
+  guest.ended = true
+  clearInterval(guest.hello); clearInterval(guest.ping); clearInterval(guest.live)
+  try { guest.net.close() } catch (e) {}
+  guest = null
+}
+
+function playerOnSnap(snap) {
+  if (!guest || !snap) return
+  if (snap.code && snap.code !== guest.code) return
+  const first = !guest.snap
+  guest.snap = snap
+  guest.lastSnap = Date.now()
+  guest.gone = false
+  guest.netOffline = false
+  const inRoom = !!(snap.players && snap.players[guest.id])
+  if (inRoom) {
+    guest.joined = true
+    if (snap.players[guest.id].name) {
+      guest.name = snap.players[guest.id].name
+      savePlayerRecord(guest.code, guest.name, guest.id)
+    }
+  } else {
+    guest.joined = false
+  }
+  if (first) ui.lastEventSeq = snap.eventSeq
+  maybeSound(snap)
+  updatePlayer(false)
+}
+
+function playerOnEvent(evt) {
+  if (!guest || !evt) return
+  if (evt.type === 'room_full') {
+    guest.full = true
+    clearInterval(guest.hello)
+    updatePlayer(true)
+    return
+  }
+  if (evt.type === 'ended') {
+    const endedCode = guest.code
+    cleanupGuest()
+    clearPlayerRecord(endedCode)
+    document.body.classList.remove('in-game')
+    history.replaceState(null, '', location.pathname)
+    renderHome('', 'The host ended the room.')
+    return
+  }
+  if (evt.type === 'err') {
+    toast(evt.msg || 'That did not work.')
+    sfx('error')
+  }
+  if (evt.type === 'snap') {
+    playerOnSnap(evt.snap)
+  }
+}
+
+function leaveRoom() {
+  if (!guest) { renderHome(); return }
+  const g = guest
+  const code = g.code
+  g.ended = true
+  clearInterval(g.hello); clearInterval(g.ping); clearInterval(g.live)
+  try { g.net.sendIntent({ type: 'leave' }) } catch (e) {}
+  setTimeout(() => { try { g.net.close() } catch (e) {} }, 350)
+  guest = null
+  clearPlayerRecord(code)
+  document.body.classList.remove('in-game')
+  history.replaceState(null, '', location.pathname)
+  renderHome()
+}
+
+function guestSend(msg) {
+  if (!guest || !guest.net) return
+  unlockAudio()
+  guest.net.sendIntent(msg)
+}
+
+function updatePlayer(force) {
+  if (!guest) return
+  const g = guest
+  const snap = g.snap
+  let key
+  if (g.full) key = 'player-full'
+  else if (!snap || !snap.players) key = g.gone ? 'player-gone' : 'player-connect'
+  else if (g.gone && snap.phase === 'playing') key = 'player-gone'
+  else key = 'player-' + snap.phase
+  if (snap && snap.players) maybeSound(snap)
+  if (ui.viewKey !== key || force) {
+    ui.viewKey = key
+    app.innerHTML = buildPlayerView(key, snap, g)
+    if (key === 'player-playing') refreshChefParts(snap, 'p')
+  }
+  if (key === 'player-playing') {
+    updatePlayerPlaying(snap, g)
+  } else if (key === 'player-lobby') {
+    patch($('#p-crew'), crewHTML(snap))
+  }
+}
+
+function buildPlayerView(key, snap, g) {
+  if (key === 'player-full') {
+    return `<div class="screen phone center-screen"><div class="panel">
+      <div class="big-emoji">🚪</div><h1>This kitchen is full</h1>
+      <p class="hint">Up to ${G.MAX_PLAYERS} chefs fit in one room. Ask the host to try again in a moment.</p>
+      <button class="btn ghost" data-act="leave-confirm">Back</button></div></div>`
+  }
+  if (key === 'player-connect' || key === 'player-gone') {
+    const gone = key === 'player-gone'
+    return `<div class="screen phone center-screen"><div class="panel">
+      <div class="big-emoji">${gone ? '📡' : '👋'}</div>
+      <h1>${gone ? 'Lost the host screen' : 'Joining room ' + esc(g.code) + '…'}</h1>
+      <p class="hint">${gone ? 'The host tab went quiet. Keep this open — if the host is still there, you will reconnect automatically. Reloading the host tab ends the room.' : 'Hold tight, the host will let you in. Make sure the host screen is open.'}</p>
+      <button class="btn ghost" data-act="leave-confirm">Leave</button></div></div>`
+  }
+  if (!snap) return ''
+  const lv = snap.level
+  const me = snap.players[g.id]
+  if (key === 'player-lobby') {
+    return `<div class="screen phone lobby-phone">
+      <div class="panel join-ok">
+        <div class="kicker">You're in · Room ${esc(snap.code)}</div>
+        <h1>Hi ${esc(me?.name || g.name)}! 👋</h1>
+        <p class="hint">Waiting for the host to start. Keep this tab open — your seat is saved if your screen locks.</p>
+        <div id="p-crew" class="crew">${crewHTML(snap)}</div>
+        <div class="mini-how">
+          <div><b>1</b><span>Pick a station. Each spot has a capacity.</span></div>
+          <div><b>2</b><span>Follow the flow: Storage → Prep → Cooking → Service.</span></div>
+          <div><b>3</b><span>Wash dirty tools at Cleaning before you run out.</span></div>
+        </div>
+        <button class="btn ghost" data-act="leave-confirm">Leave room</button>
+      </div>
+    </div>`
+  }
+  if (key === 'player-levelComplete' || key === 'player-failed' || key === 'player-finished') {
+    return buildPlayerResult(snap, key)
+  }
+  if (key === 'player-playing') {
+    const p = me || { name: g.name, color: '#e4572e' }
+    return `
+    <div class="screen phone playing">
+      <header class="p-head">
+        <span class="who"><i class="dot" style="--c:${p.color}"></i><b>${esc(p.name)}</b></span>
+        <span class="p-title">L${snap.levelIndex + 1} · ${esc(lv.name)}</span>
+        <span class="timer-chip" data-live="timer">–</span>
+        <button class="link-btn" data-act="leave-confirm">Leave</button>
+      </header>
+      <section class="panel mm-panel">
+        <div class="panel-title">Kitchen map <span class="muted" data-live="queue"></span></div>
+        <div id="p-minimap">${minimapHTML(snap, g.id, false)}</div>
+      </section>
+      <section class="panel tickets-panel">
+        <div class="panel-title">Customer orders</div>
+        <div id="p-tickets" class="tickets strip">${ticketsHTML(snap)}</div>
+      </section>
+      <section class="loc-panel">
+        <div class="panel-title">Go to a station</div>
+        <div id="p-stations" class="loc-grid"></div>
+      </section>
+      <section id="p-hands"></section>
+      <section id="p-actions"></section>
+    </div>`
+  }
+  return ''
+}
+
+function buildPlayerResult(snap, key) {
+  const r = snap.results || {}
+  if (key === 'player-finished') {
+    return `<div class="screen phone center-screen"><div class="panel result-card win">
+      <div class="stars">🏆</div>
+      <div class="kicker">All levels cleared</div>
+      <h1>Service complete!</h1>
+      <div class="final-score"><b>${snap.totalScore}</b><span>total points</span></div>
+      <p class="hint">Waiting for the host to choose what's next…</p>
+    </div></div>`
+  }
+  if (key === 'player-levelComplete') {
+    return `<div class="screen phone center-screen"><div class="panel result-card">
+      <div class="stars">${resultStars(r.stars || 1)}</div>
+      <div class="kicker">Level ${snap.levelIndex + 1} cleared</div>
+      <h1>Orders up! 🎉</h1>
+      <div class="stat-grid">
+        <div><b>${r.served}/${r.quota}</b><span>served</span></div>
+        <div><b>${r.walkouts}</b><span>walked out</span></div>
+        <div><b>${r.totalScore}</b><span>level score</span></div>
+        <div><b>${snap.totalScore}</b><span>overall</span></div>
+      </div>
+      <p class="hint">Waiting for the host to start the next level…</p>
+    </div></div>`
+  }
+  return `<div class="screen phone center-screen"><div class="panel result-card fail">
+    <div class="stars fail-mark">💥</div>
+    <div class="kicker">Level ${snap.levelIndex + 1} not cleared</div>
+    <h1>Kitchen chaos!</h1>
+    <p class="hint">${esc(r.text || G.FAIL_TEXT[r.reason] || 'The shift did not make it.')}</p>
+    <div class="stat-grid">
+      <div><b>${r.served}/${r.quota}</b><span>served</span></div>
+      <div><b>${r.walkouts}</b><span>walked out</span></div>
+    </div>
+    <p class="hint">Waiting for the host to retry or return to the lobby…</p>
+  </div></div>`
+}
+
+function updatePlayerPlaying(snap, g) {
+  const p = snap.players[g.id]
+  patch($('#p-minimap'), minimapHTML(snap, g.id, false))
+  patch($('#p-tickets'), ticketsHTML(snap))
+  if (!p) {
+    patch($('#p-stations'), '')
+    patch($('#p-hands'), '')
+    patch($('#p-actions'), `<div class="panel action-panel"><p class="hint">Rejoining the kitchen… your spot will come back in a moment.</p></div>`)
+    updateLive(app, snap, g.id)
+    return
+  }
+  refreshChefParts(snap, 'p')
+  updateLive(app, snap, g.id)
+}
+
+/* ------------------------------------------------------------------ */
+/* controller parts (shared by phone and host chef card)               */
+/* ------------------------------------------------------------------ */
+
+function refreshChefParts(snap, prefix) {
+  const myId = prefix === 'host' ? snap.hostId : (guest ? guest.id : '')
+  const parts = controllerParts(snap, myId)
+  patch($('#' + prefix + '-stations'), parts.stations)
+  patch($('#' + prefix + '-hands'), parts.hands)
+  patch($('#' + prefix + '-actions'), parts.actions)
+}
+
+function controllerParts(snap, myId) {
+  const p = snap.players[myId]
+  if (!p) return { stations: '', hands: '', actions: '' }
+  return {
+    stations: stationsHTML(snap, p),
+    hands: handsHTML(snap, p),
+    actions: actionsHTML(snap, p)
+  }
+}
+
+function stationsHTML(snap, p) {
+  const lv = snap.level
+  return lv.stations.map(st => {
+    const here = snap.order.filter(id => snap.players[id]?.connected && snap.players[id].station === st.id)
+    const cur = p.station === st.id
+    const full = !cur && here.length >= st.cap
+    return `
+      <button class="loc-btn ${cur ? 'active' : ''} ${full ? 'full' : ''}" data-act="move" data-station="${st.id}" ${full || p.busy ? 'disabled' : ''}>
+        <span class="loc-ico">${st.icon}</span>
+        <span class="loc-name">${esc(st.name)}</span>
+        <span class="loc-cap">${cur ? 'You are here' : full ? 'Full' : `${here.length}/${st.cap}`}</span>
+      </button>`
+  }).join('')
+}
+
+function handsHTML(snap, p) {
+  const lv = snap.level
+  if (p.busy) {
+    return `
+      <div class="hands busy">
+        <div class="hands-main">
+          <span class="hands-label">Working…</span>
+          <div class="busy-line"><span class="busy-text">${esc(p.busy.label)}…</span><b data-busy-time="${p.id}"></b></div>
+          <div class="bar"><i class="bar-fill" data-busy-fill="${p.id}"></i></div>
+        </div>
+      </div>`
+  }
+  if (!p.held) {
+    return `<div class="hands empty"><span class="hands-label">Empty hands</span><span class="hands-hint">Collect a base at Storage</span></div>`
+  }
+  const h = p.held
+  return `
+    <div class="hands">
+      <div class="hands-main">
+        <span class="hands-label">In your hands</span>
+        <div class="held">
+          <span class="held-icons">${h.icons.map(x => `<span>${x}</span>`).join('')}</span>
+          <span class="held-name">${esc(h.name)}</span>
+          <span class="held-status ${h.cooked ? 'ok' : ''}">${h.cooked ? '✅ ' + esc(lv.cookedWord) : '⏳ needs ' + esc(lv.cookName)}</span>
+        </div>
+      </div>
+      <button class="btn small ghost" data-act="drop" ${p.busy ? 'disabled' : ''}>Drop</button>
+    </div>`
+}
+
+function busyCardHTML(p) {
+  return `
+    <div class="panel action-panel">
+      <h3>🧽 Working</h3>
+      <p class="hint">${esc(p.busy.label)}…</p>
+      <div class="bar big-bar"><i class="bar-fill" data-busy-fill="${p.id}"></i></div>
+      <div class="busy-big"><b data-busy-time="${p.id}"></b></div>
+    </div>`
+}
+
+function actionShell(title, body, extraClass = '') {
+  return `<div class="panel action-panel ${extraClass}"><h3>${title}</h3>${body}</div>`
+}
+
+function actionsHTML(snap, p) {
+  const lv = snap.level
+  if (!p.connected) {
+    return actionShell('👋 Offline', `<p class="hint">Reconnecting you to the kitchen…</p>`)
+  }
+  if (p.busy) return busyCardHTML(p)
+  if (!p.station) {
+    return actionShell('👨‍🍳 Pick a station', `<p class="hint">Tap one of the location buttons above to start working. Each station fits a set number of chefs.</p>`)
+  }
+  const st = lv.stations.find(s => s.id === p.station)
+  if (!st) return actionShell('Pick a station', `<p class="hint">Choose where to work above.</p>`)
+  switch (p.station) {
+    case 'storage': return storageHTML(snap, p)
+    case 'prep': return prepHTML(snap, p)
+    case 'cook': return cookHTML(snap, p)
+    case 'finish': return finishHTML(snap, p)
+    case 'service': return serviceHTML(snap, p)
+    case 'cleaning': return cleaningHTML(snap, p)
+    default: return actionShell(esc(st.name), '')
+  }
+}
+
+function storageHTML(snap, p) {
+  const lv = snap.level
+  const btns = lv.baseDefs.map(b => `
+    <button class="btn big action" data-act="takeBase" data-id="${b.id}" ${p.busy ? 'disabled' : ''}>
+      <span class="btn-ico">${b.icon}</span> Take ${esc(b.name)}
+    </button>`).join('')
+  return actionShell(`📦 Storage`, `
+    <p class="hint">Grab a base and carry it to Prep.${p.held ? ' This replaces what you are holding.' : ''}</p>
+    <div class="btn-grid">${btns}</div>`)
+}
+
+function prepHTML(snap, p) {
+  const lv = snap.level
+  const tools = snap.tools.prep
+  const toolRow = `
+    <div class="tool-inline ${tools.clean === 0 ? 'warn-row' : ''}">
+      <span class="tool-label">Clean prep tools</span>${pipsHTML(tools.clean, tools.dirty)}
+      <span class="tool-num">${tools.clean} left${tools.dirty ? ` · ${tools.dirty} dirty` : ''}</span>
+    </div>
+    ${tools.clean === 0 ? `<p class="warn">🧽 No clean prep tools! Someone has to wash them at Cleaning.</p>` : ''}`
+  if (!p.held) {
+    return actionShell(`🥄 Prep`, `${toolRow}<p class="hint">Bring a base from Storage first — it is sitting on the shelf at the top left of the map.</p>`)
+  }
+  if (p.held.cooked) {
+    return actionShell(`🥄 Prep`, `${toolRow}<p class="hint">That is already ${esc(lv.cookedWord.toLowerCase())}. Take it to ${lv.finishDefs.length ? 'Finish or ' : ''}Service.</p>`)
+  }
+  if (p.held.finish) {
+    return actionShell(`🥄 Prep`, `${toolRow}<p class="hint">That one is finished — take it to Service.</p>`)
+  }
+  const groups = []
+  for (const d of lv.addDefs) if (!groups.includes(d.group)) groups.push(d.group)
+  const groupBlocks = groups.map(group => {
+    const defs = lv.addDefs.filter(d => d.group === group)
+    const used = p.held.adds.filter(id => defs.some(d => d.id === id)).length
+    const max = lv.groupMax[group] ?? 99
+    const full = used >= max
+    const btns = defs.map(d => {
+      const has = p.held.adds.includes(d.id)
+      const disabled = full || has || tools.clean <= 0
+      return `<button class="btn action ${has ? 'chosen' : ''}" data-act="add" data-id="${d.id}" ${disabled ? 'disabled' : ''}>
+        <span class="btn-ico">${d.icon}</span> ${esc(d.name)}${has ? ' ✓' : ''}
+      </button>`
+    }).join('')
+    return `
+      <div class="ing-group">
+        <div class="ing-head"><span>${esc(lv.groupLabels[group] || group)}</span><span class="muted">${used}/${max}</span></div>
+        <div class="btn-grid">${btns}</div>
+      </div>`
+  }).join('')
+  const missing = G.missingGroups(lv, p.held)
+  return actionShell(`🥄 Prep`, `
+    ${toolRow}
+    <div class="current-build"><span class="muted">Building</span> <b>${p.held.icons.join(' ')} ${esc(p.held.name)}</b></div>
+    ${groupBlocks}
+    ${missing.length ? `<p class="hint">Still needed: <b>${esc(missing.join(' and '))}</b></p>` : `<p class="ok-line">✓ Ready for the ${esc(lv.cookName)}</p>`}`)
+}
+
+function cookHTML(snap, p) {
+  const lv = snap.level
+  const slotCards = snap.slots.map((slot, i) => {
+    if (!slot) {
+      return `<div class="slot empty"><span class="slot-num">${i + 1}</span><span class="slot-status">Empty slot</span></div>`
+    }
+    const icons = slot.item.icons.map(x => `<span>${x}</span>`).join('')
+    if (slot.state === 'cooking') {
+      return `
+        <div class="slot cooking">
+          <span class="slot-num">${i + 1}</span>
+          <div class="slot-item"><span class="slot-icons">${icons}</span><span class="slot-name">${esc(slot.item.name)}</span></div>
+          <div class="bar"><i class="bar-fill" data-slot-fill="${i}"></i></div>
+          <div class="slot-status" data-slot-status="${i}"></div>
+        </div>`
+    }
+    if (slot.state === 'ready') {
+      const ready = p.held ? '<span class="muted">Hands full</span>' : ''
+      return `
+        <div class="slot ready">
+          <span class="slot-num">${i + 1}</span>
+          <div class="slot-item"><span class="slot-icons">${icons}</span><span class="slot-name">${esc(slot.item.name)}</span></div>
+          <div class="bar"><i class="bar-fill" data-slot-fill="${i}"></i></div>
+          <div class="slot-status" data-slot-status="${i}"></div>
+          <button class="btn primary" data-act="take" data-slot="${i}" ${p.held || p.busy ? 'disabled' : ''}>Take ${esc(lv.cookedWord)} ${esc(slot.item.name)}</button>
+          ${ready}
+        </div>`
+    }
+    return `
+      <div class="slot burnt">
+        <span class="slot-num">${i + 1}</span>
+        <div class="slot-item"><span class="slot-icons">${icons}</span><span class="slot-name">${esc(slot.item.name)}</span></div>
+        <div class="slot-status">Burnt! 🔥</div>
+        <button class="btn" data-act="clearSlot" data-slot="${i}" ${p.busy ? 'disabled' : ''}>Scrape & toss</button>
+      </div>`
+  }).join('')
+
+  let placeArea = ''
+  const emptySlot = snap.slots.some(s => !s)
+  if (p.held && !p.held.cooked) {
+    const missing = G.missingGroups(lv, p.held)
+    if (missing.length) {
+      placeArea = `<p class="warn">Not ready — still needs <b>${esc(missing.join(' and '))}</b> from Prep.</p>`
+    } else if (!emptySlot) {
+      placeArea = `<p class="warn">${esc(lv.cookName)} is full. Wait for a slot to free up, or scrape a burnt one.</p>`
+    } else {
+      placeArea = `<button class="btn primary big action" data-act="place" ${p.busy ? 'disabled' : ''}>
+        <span class="btn-ico">${lv.cookIcon}</span> ${esc(lv.cookVerb)} ${p.held.icons.join(' ')} ${esc(p.held.name)}
+      </button>`
+    }
+  } else if (p.held && p.held.cooked) {
+    placeArea = `<p class="ok-line">Already ${esc(lv.cookedWord.toLowerCase())} — take it to ${lv.finishDefs.length ? 'Finish or ' : ''}Service.</p>`
+  } else {
+    placeArea = `<p class="hint">Bring an unprepared dish from Prep to put in the ${esc(lv.cookName)}.</p>`
+  }
+  return actionShell(`${lv.cookIcon} ${esc(lv.cookName)}`, `
+    ${placeArea}
+    <div class="slot-cards">${slotCards}</div>
+    <p class="hint">${esc(lv.cookProgress)} takes ${fmtSec(lv.cookTimeMs)}. Leave it too long and it burns.</p>`)
+}
+
+function finishHTML(snap, p) {
+  const lv = snap.level
+  const defs = lv.finishDefs || []
+  if (!defs.length) return actionShell(`${lv.finishIcon} Finish`, `<p class="hint">Nothing to finish on this menu.</p>`)
+  if (!p.held) {
+    return actionShell(`${lv.finishIcon} ${esc(lv.finishName)}`, `<p class="hint">Bring a ${esc(lv.cookedWord.toLowerCase())} dish from the ${esc(lv.cookName)} for a finishing touch. Not every order needs one.</p>`)
+  }
+  if (!p.held.cooked) {
+    return actionShell(`${lv.finishIcon} ${esc(lv.finishName)}`, `<p class="hint">${esc(lv.cookVerb)} it in the ${esc(lv.cookName)} first.</p>`)
+  }
+  if (p.held.finish) {
+    return actionShell(`${lv.finishIcon} ${esc(lv.finishName)}`, `<p class="hint">Already finished with ${esc(p.held.name)}. Take it to Service.</p>`)
+  }
+  const btns = defs.map(d => `
+    <button class="btn big action" data-act="finish" data-id="${d.id}" ${p.busy ? 'disabled' : ''}>
+      <span class="btn-ico">${d.icon}</span> Add ${esc(d.name)}
+    </button>`).join('')
+  return actionShell(`${lv.finishIcon} ${esc(lv.finishName)}`, `
+    <p class="hint">Current dish: <b>${p.held.icons.join(' ')} ${esc(p.held.name)}</b></p>
+    <p class="hint">Only add a finishing touch if the order asks for it. Otherwise head straight to Service.</p>
+    <div class="btn-grid">${btns}</div>`)
+}
+
+function serviceHTML(snap, p) {
+  const lv = snap.level
+  const tools = snap.tools.service
+  const toolRow = `
+    <div class="tool-inline ${tools.clean === 0 ? 'warn-row' : ''}">
+      <span class="tool-label">Clean plates & spoons</span>${pipsHTML(tools.clean, tools.dirty)}
+      <span class="tool-num">${tools.clean} left${tools.dirty ? ` · ${tools.dirty} dirty` : ''}</span>
+    </div>
+    ${tools.clean === 0 ? `<p class="warn">🧽 No clean plates! Someone has to wash dishes at Cleaning.</p>` : ''}`
+  if (!snap.orders.length) {
+    return actionShell(`🛎️ Service`, `${toolRow}<p class="hint">No customers waiting right now.${snap.queueLen > 0 ? ' More are on their way.' : ''}</p>`)
+  }
+  const list = [...snap.orders].sort((a, b) => a.id - b.id).map(o => {
+    const match = p.held && G.heldMatchesRecipe(p.held, o.recipe)
+    let cta = ''
+    if (match) {
+      if (tools.clean > 0) {
+        cta = `<button class="btn primary big serve-btn" data-act="serve" data-order="${o.id}" ${p.busy ? 'disabled' : ''}>Serve ${o.customer} →</button>`
+      } else {
+        cta = `<button class="btn big" disabled>No clean plates</button>`
+      }
+    }
+    return `
+      <div class="order-card ${match ? 'match' : ''}">
+        <div class="order-top">
+          <span class="customer big">${o.customer}</span>
+          <span class="ticket-icons">${o.recipe.icons.map(x => `<span>${x}</span>`).join('')}</span>
+        </div>
+        <div class="order-name">${esc(o.recipe.name)}</div>
+        <div class="bar" data-patience="${o.id}"><i class="bar-fill"></i></div>
+        ${cta}
+      </div>`
+  }).join('')
+  const notCooked = p.held && !p.held.cooked ? `<p class="hint">Your dish is not ${esc(lv.cookedWord.toLowerCase())} yet.</p>` : ''
+  const noMatch = p.held && p.held.cooked && !snap.orders.some(o => G.heldMatchesRecipe(p.held, o.recipe))
+    ? `<p class="hint">Nobody ordered <b>${esc(p.held.name)}</b> right now. Check the tickets, or drop it with the Drop button above.</p>` : ''
+  return actionShell(`🛎️ Service`, `${toolRow}${notCooked}${noMatch}<div class="order-list">${list}</div>`)
+}
+
+function cleaningHTML(snap, p) {
+  const lv = snap.level
+  const rows = [
+    { key: 'prep', label: 'Prep tools', icon: '🥄' },
+    { key: 'service', label: 'Plates & spoons', icon: '🍽️' }
+  ].map(r => {
+    const t = snap.tools[r.key]
+    const can = t.dirty > 0 && !p.busy
+    return `
+      <div class="wash-row">
+        <div class="wash-info">
+          <b>${r.icon} ${r.label}</b>
+          <span class="wash-detail">${t.clean} clean · ${t.dirty} dirty</span>
+          ${pipsHTML(t.clean, t.dirty, 8)}
+        </div>
+        <button class="btn ${t.dirty > 0 ? 'primary' : ''}" data-act="wash" data-target="${r.key}" ${can ? '' : 'disabled'}>
+          ${t.dirty > 0 ? `Wash ${t.dirty} · ${fmtSec(lv.washMs)}` : 'All clean'}
+        </button>
+      </div>`
+  }).join('')
+  return actionShell(`🧽 Cleaning`, `
+    <p class="hint">Washing frees every dirty tool for that station. You cannot move while washing.</p>
+    <div class="wash-list">${rows}</div>`)
+}
+
+/* ------------------------------------------------------------------ */
+/* live values (bars, timers)                                          */
+/* ------------------------------------------------------------------ */
+
+function updateLive(root, snap, myId) {
+  if (!root) return
+  const lv = snap.level
+  root.querySelectorAll('[data-live="timer"]').forEach(el => {
+    const t = fmtTime(snap.timeLeft)
+    if (el.textContent !== t) el.textContent = t
+    el.classList.toggle('urgent', snap.timeLeft <= 20000)
+  })
+  const setTxt = (name, val) => root.querySelectorAll(`[data-live="${name}"]`).forEach(el => { if (el.textContent !== String(val)) el.textContent = String(val) })
+  setTxt('score', snap.levelScore)
+  setTxt('served', snap.served)
+  setTxt('quota', lv ? lv.quota : 0)
+  setTxt('walkouts', snap.walkouts)
+  setTxt('streak', snap.streak)
+  setTxt('queue', snap.queueLen > 0 ? `· ${snap.queueLen} more on the way` : '· last customers')
+
+  root.querySelectorAll('[data-patience]').forEach(bar => {
+    const id = Number(bar.dataset.patience)
+    const o = snap.orders.find(x => x.id === id)
+    if (!o) return
+    const f = Math.max(0, Math.min(1, o.patienceLeft / o.patienceTotal))
+    const fill = bar.querySelector('.bar-fill')
+    if (fill) fill.style.width = clampPct(f) + '%'
+    bar.classList.toggle('urgent', f < 0.25)
+    bar.classList.toggle('mid', f >= 0.25 && f < 0.55)
+  })
+
+  root.querySelectorAll('[data-slot-fill]').forEach(el => {
+    const i = Number(el.dataset.slotFill)
+    const slot = snap.slots[i]
+    if (!slot || !lv) return
+    const f = slot.state === 'cooking'
+      ? 1 - slot.cookLeft / lv.cookTimeMs
+      : slot.burnLeft / lv.holdTimeMs
+    el.style.width = clampPct(Math.max(0, Math.min(1, f))) + '%'
+  })
+  root.querySelectorAll('[data-slot-status]').forEach(el => {
+    const i = Number(el.dataset.slotStatus)
+    const slot = snap.slots[i]
+    if (!slot || !lv) return
+    let text = ''
+    if (slot.state === 'cooking') text = `${lv.cookProgress}… ${fmtSec(slot.cookLeft)}`
+    else if (slot.state === 'ready') text = `Ready! burns in ${fmtSec(slot.burnLeft)}`
+    else if (slot.state === 'burnt') text = 'Burnt! 🔥'
+    if (el.textContent !== text) el.textContent = text
+  })
+
+  const p = myId ? snap.players[myId] : null
+  root.querySelectorAll('[data-busy-fill]').forEach(el => {
+    const pid = el.dataset.busyFill
+    const bp = snap.players[pid]
+    const busy = bp && bp.busy
+    if (!busy) return
+    const f = 1 - busy.left / busy.total
+    el.style.width = clampPct(Math.max(0, Math.min(1, f))) + '%'
+  })
+  root.querySelectorAll('[data-busy-time]').forEach(el => {
+    const pid = el.dataset.busyTime
+    const bp = snap.players[pid]
+    const text = bp && bp.busy ? fmtSec(bp.busy.left) : ''
+    if (el.textContent !== text) el.textContent = text
+  })
+}
+
+function maybeSound(snap) {
+  if (!snap) return
+  const seq = snap.eventSeq || 0
+  if (ui.lastEventSeq === -1) { ui.lastEventSeq = seq; return }
+  if (seq <= ui.lastEventSeq) return
+  ui.lastEventSeq = seq
+  const ev = snap.lastEvent
+  if (ev && ev.type) sfx(ev.type)
+}
+
+/* ------------------------------------------------------------------ */
+/* actions                                                             */
+/* ------------------------------------------------------------------ */
+
+function handleAction(act, el) {
+  unlockAudio()
+  const ds = el.dataset
+  switch (act) {
+    case 'host-room': {
+      const nameEl = $('#name')
+      if (nameEl) ui.name = nameEl.value.trim() || ui.name
+      closeScanner()
+      createHostRoom()
+      break
+    }
+    case 'join-room': {
+      const nameEl = $('#name'); const codeEl = $('#code')
+      const name = (nameEl && nameEl.value.trim()) || ui.name || 'Chef'
+      const code = (codeEl && codeEl.value.trim().toUpperCase()) || ''
+      if (code.length < 4) { toast('Enter the room code from the host screen.'); if (codeEl) codeEl.focus(); break }
+      ui.name = name
+      saveName(name)
+      closeScanner()
+      joinRoom(code, { name, broker: bootBroker, fixed: bootBroker != null })
+      break
+    }
+    case 'scan-qr': openScanner(); break
+    case 'copy-link': {
+      if (!host) break
+      const url = roomUrl(host.code, host.broker)
+      const done = () => toast('Invite link copied ✓')
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(done).catch(() => { window.prompt('Copy this invite link:', url) })
+      } else window.prompt('Copy this invite link:', url)
+      break
+    }
+    case 'show-qr': showQrFull(); break
+    case 'toggle-host-plays': hostCommand('toggle-host-plays'); break
+    case 'pick-level': hostCommand({ act: 'pick-level', index: Number(ds.index) }); break
+    case 'start-level': hostCommand('start-level'); break
+    case 'next-level': hostCommand('next-level'); break
+    case 'retry-level': hostCommand('retry-level'); break
+    case 'play-again': hostCommand('play-again'); break
+    case 'host-lobby': hostCommand('host-lobby'); break
+    case 'end-room':
+      if (window.confirm('Close the kitchen for everyone?')) endHost(true)
+      break
+    case 'leave-confirm':
+      if (window.confirm('Leave the kitchen?')) leaveRoom()
+      break
+    default:
+      dispatchChefAction(act, ds)
+  }
+}
+
+function dispatchChefAction(act, ds) {
+  let msg = null
+  switch (act) {
+    case 'move': msg = { type: 'move', station: ds.station }; break
+    case 'takeBase': msg = { type: 'takeBase', baseId: ds.id }; break
+    case 'add': msg = { type: 'add', addId: ds.id }; break
+    case 'finish': msg = { type: 'finish', addId: ds.id }; break
+    case 'place': msg = { type: 'place' }; break
+    case 'take': msg = { type: 'take', slot: Number(ds.slot) }; break
+    case 'clearSlot': msg = { type: 'clearSlot', slot: Number(ds.slot) }; break
+    case 'wash': msg = { type: 'wash', target: ds.target }; break
+    case 'serve': msg = { type: 'serve', orderId: Number(ds.order) }; break
+    case 'drop': msg = { type: 'drop' }; break
+    default: return
+  }
+  if (mode === 'host') hostChefIntent(msg)
+  else if (mode === 'player') guestSend(msg)
+}
+
+app.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]')
+  if (!el || el.disabled) return
+  handleAction(el.dataset.act, el)
+})
+
+app.addEventListener('input', e => {
+  const t = e.target
+  if (!t || !t.id) return
+  if (t.id === 'name') { ui.name = t.value; saveName(t.value) }
+  if (t.id === 'code') {
+    const v = t.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)
+    if (t.value !== v) t.value = v
+    bootBroker = null
+  }
+})
+
+app.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return
+  const t = e.target
+  if (!t || !t.id) return
+  if (t.id === 'code') { const b = $('.btn.primary.big'); if (b) b.click() }
+  else if (t.id === 'name') { const c = $('#code'); if (c) { const code = c.value.trim(); if (code) handleAction('join-room', c); else c.focus() } }
+})
+
+window.addEventListener('beforeunload', () => {
+  if (host) { try { host.net.sendEvent({ type: 'ended' }) } catch (e) {} }
+})
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { const q = document.getElementById('qr-full'); if (q) q.remove() }
+})
+
+/* ------------------------------------------------------------------ */
+/* boot                                                                */
+/* ------------------------------------------------------------------ */
+
+function boot() {
+  const payload = parseJoinPayload(location.href)
+  ui.name = loadName()
+  if (payload.code) {
+    const rec = loadPlayerRecord(payload.code)
+    if (rec && rec.id) {
+      joinRoom(payload.code, { broker: payload.broker, fixed: payload.broker != null, name: rec.name || ui.name })
+      return
+    }
+  }
+  renderHome(payload.code)
+}
+
+boot()
+
+// Small debug/testing handle (harmless in production)
+window.__orderup = {
+  get mode() { return mode },
+  get host() { return host },
+  get guest() { return guest },
+  handleAction: (act, ds = {}) => handleAction(act, { dataset: ds, disabled: false }),
+  hostState: () => (host ? host.state : null),
+  guestSnap: () => (guest ? guest.snap : null)
+}

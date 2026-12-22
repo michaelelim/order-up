@@ -1,0 +1,64 @@
+# Order Up! — co-op kitchen relay for phones
+
+A static, no-install party game in the spirit of Overcooked. One host screen is the game board and referee; everyone else joins from a phone with a room code or QR code and works a station in the kitchen. Built on the same room-code + MQTT-over-WSS pattern as Christmas Karaoke (see `phone-join-tech-for-new-game.md`).
+
+## Run locally
+
+```bash
+cd order-up
+python3 -m http.server 8765
+```
+
+Open `http://localhost:8765/` on the host screen, click **Open a kitchen**, then scan the QR with a phone (or open the same URL on the phone and type the 6-character room code).
+
+Rules tests live at `http://localhost:8765/tests.html` (113 checks, run in the browser).
+
+## How a round works
+
+1. Every chef picks a station. Each location has a capacity: Level 1 is one chef per station; later levels open a second Prep/Service slot, a second Oven slot, and a sixth station (Finish).
+2. The minimap at the top of every phone and on the host board shows where each chef is.
+3. Tapping a location moves you there. The buttons below change to whatever that station lets you do with your current item.
+4. The pipeline is **Storage → Prep → Cooking → Service** (Level 3 adds **Finish** between Cooking and Service).
+5. Prep and Service use up clean tools (scoops, plates). When they run out, that station is blocked until someone walks to **Cleaning** and washes that station's dirty tools. Washing takes about two seconds and locks the washer in place.
+6. Customers arrive with tickets and a patience bar. A finished dish goes to a matching customer at Service. Fast service earns tips; serving in a row builds a combo bonus. Too many walkouts, or an empty clock, fails the level.
+
+## Levels
+
+| # | Menu | Stations | Customers / time | What's new |
+|---|---|---|---|---|
+| 1 | Ice Cream Truck | Storage, Prep, Freezer (Cooking), Service, Cleaning | 6 / 3:00 | Cones, 3 flavours, 2 toppings; soft-serve cones must be frozen before serving and melt if left ready too long |
+| 2 | Toastie Truck | same 5, Prep ×2 and Service ×2 | 8 / 3:30 | Bread with exactly 2 of 4 fillings (6 recipes); hot press burns toasties; faster customers |
+| 3 | Pizza Night | 6 stations: Storage, Prep ×2, Oven ×2, Finish, Service ×2, Cleaning | 10 / 4:20 | 12 recipes with sauce + cheese, up to 2 of 4 toppings, and optional post-bake finishing touches |
+
+## Rules summary
+
+- Only the host controls Start / Next / Retry / Lobby / Start level. By default the host also plays a chef on the same device; toggle that off in the lobby to referee only.
+- The host tab owns all state and sends snapshots about five times a second while a level runs. Phones only send intents; the host decides what is allowed and sends errors back as toasts.
+- Deadlines are sent as remaining milliseconds, so phone clock skew does not matter.
+- A phone that reloads or wakes from sleep rejoins with the same saved identity and gets a fresh snapshot. Silent phones are treated as offline after 15 s (their station frees up) and removed after 60 s.
+- The host tab must stay open and awake. Reloading or closing it ends the room; players see a "lost the host screen" message after 30 s. A wake-lock request is made where the browser supports it.
+- Up to 12 chefs. No accounts, no backend, no data stored anywhere except the phone's own `localStorage` for name/seat.
+
+## Files
+
+- `index.html` — single page shell, vendored scripts
+- `app.js` — host/player UI, networking glue, QR display and camera scanning
+- `game.js` — pure rules, levels, recipes, intents, tick loop, snapshot builder (no DOM)
+- `net.js` — MQTT-over-WSS room transport with broker failover and `?room=CODE&b=N` links
+- `styles.css` — responsive host-board and phone-controller styling
+- `tests.html` — browser-run rules test suite
+- `vendor/` — `mqtt.min.js`, `jsqr.js`, `qrcode.mjs` copied from the Christmas Karaoke project
+
+## Known limits
+
+- Public brokers (EMQX → Mosquitto → HiveMQ) carry all traffic with QoS 0. A typed code joins through failover from the first broker; if the host ended up on a fallback broker and a phone can reach the first one, the safest join is the QR code, which carries the host's broker index (`&b=1` or `2`).
+- Room codes are the only privacy key on a public broker. Do not put anything private in chef names.
+- No host-state persistence: reloading the host tab starts a new room.
+- Camera QR scanning needs HTTPS or `localhost` and camera permission; typing the code always works.
+
+## Possible next steps
+
+- Named recipes/tool unlocks per level, more menus (sushi, breakfast, bakery)
+- Persistent high scores or level editor
+- Custom relay/broker setting for a private game
+- Optional music loop and richer station animations
