@@ -699,7 +699,7 @@ function minimapHTML(snap, myId, big = false) {
   const cookSub = `${level.cookIcon || '🍳'} ${esc(level.cookName || 'Cooking')}${fin ? ` · ${fin.icon} ${esc(fin.name)}` : ''}`
   const zoneLabels = big
     ? { cleaning: 'Cleaning<br>/ Washing', service: 'Service Area', storage: 'Storage / Receiving', prep: 'Food<br>Preparation' }
-    : { cleaning: 'Wash', service: 'Pass', storage: 'Storage', prep: 'Prep' }
+    : { cleaning: 'Wash', service: 'Service', storage: 'Storage', prep: 'Prep' }
   const islandSub = hasCook ? cookSub : (big ? `${level.icon || '🍦'} Scoop, top & serve` : `${level.icon || '🍦'} Scoop & serve`)
   const summary = players.map(p => `${p.name} at ${stationName(p.station) || 'bench'}`).join('; ')
   const legend = players.length ? `<div class="km-legend">${players.map(p => `
@@ -878,11 +878,11 @@ function buildHostPlayingShell(snap) {
       <main class="board">
         <div class="host-top">
           <section class="board-block orders-block">
-            <div class="block-head"><h2>Waiting customers</h2><span class="muted" data-live="queue"></span></div>
+            <div class="block-head"><span class="muted" data-live="queue"></span></div>
             <div id="host-tickets" class="tickets board-tickets"></div>
           </section>
           <section class="board-block host-map-panel">
-            <div class="block-head"><h2>Kitchen map</h2><span class="muted">tap to move</span></div>
+            <div class="block-head"><span class="muted">tap to move</span></div>
             <div id="board-minimap" class="minimap">${minimapHTML(snap, snap.hostId, false)}</div>
           </section>
         </div>
@@ -897,7 +897,7 @@ function buildHostPlayingShell(snap) {
       <aside class="host-side panel">${sideInfoHTML(snap)}</aside>`}
     </div>
     <section class="board-block kitchen-block host-kitchen-bottom">
-      <div class="block-head"><h2>Kitchen status</h2><span class="muted">tools and cooking slots</span></div>
+      <div class="block-head"><span class="muted">tools and cooking slots</span></div>
       <div class="kitchen-meta ${hasCook ? '' : 'no-slots'}">
         <div id="board-tools" class="tools-box">${toolsHTML(snap)}</div>
         ${hasCook ? `<div id="board-slots" class="slot-cards">${boardSlotsHTML(snap)}</div>` : ''}
