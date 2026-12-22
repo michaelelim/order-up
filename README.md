@@ -11,7 +11,7 @@ python3 -m http.server 8765
 
 Open `http://localhost:8765/` on the host screen, click **Open a kitchen**, then scan the QR with a phone (or open the same URL on the phone and type the 6-character room code).
 
-Rules tests live at `http://localhost:8765/tests.html` (186 checks, run in the browser).
+Rules tests live at `http://localhost:8765/tests.html` (194 checks, run in the browser).
 
 ## How a round works
 
@@ -21,7 +21,8 @@ Rules tests live at `http://localhost:8765/tests.html` (186 checks, run in the b
 4. **Passing items:** while holding something, press **Pass**, pick another station that has a chef, and wait. The item stays in your hands until a chef at that station taps **Accept**; they can also **Decline**, or you can **Cancel**. While an offer is open you cannot move, drop, use or replace the item. A chef with full hands or mid-wash cannot accept, and offers expire after 20 seconds. The receiving phone gets a pass card just under the map, a sound and a toast.
 5. Where a menu has a cooking station, the pipeline is **Storage → Prep → Cooking → Service** (Level 3 adds **Finish** between Cooking and Service). The Ice Cream Truck has **no cooking station**: a cone is ready to serve as soon as its flavour (and optional topping) is added at Prep.
 6. Prep and Service use up clean tools (scoops, plates). When they run out, that station is blocked until someone walks to **Cleaning** and washes that station's dirty tools. Washing takes about two seconds and locks the washer in place.
-7. Customers arrive with tickets and a patience bar. A finished dish goes to a matching customer at Service. Fast service earns tips; serving in a row builds a combo bonus. Too many walkouts, or an empty clock, fails the level.
+7. When a dish comes out of the Press or Oven, every phone and the host board get a 🔔 ready alert with a chime and toast, plus an on-screen card counting down to when it burns. The alert shows even when you are working at another station. Take the dish from the cooking station to stop the alert; in Pizza Night it goes to Finish or straight to Service.
+8. Customers arrive with tickets and a patience bar. A finished dish goes to a matching customer at Service. Fast service earns tips; serving in a row builds a combo bonus. Too many walkouts, or an empty clock, fails the level.
 
 ## Levels
 

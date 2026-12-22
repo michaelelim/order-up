@@ -1,6 +1,6 @@
 import qrcode from './vendor/qrcode.mjs'
 import { openRoom, genCode, genId, roomUrl, parseJoinPayload } from './net.js?v=5'
-import * as G from './game.js?v=11'
+import * as G from './game.js?v=12'
 
 const app = document.getElementById('app')
 const toastEl = document.getElementById('toast')
@@ -93,6 +93,7 @@ function sfx(type) {
     case 'served': beep(660, 0, 0.09); beep(990, 0.09, 0.1); beep(1320, 0.19, 0.2); break
     case 'walkout': beep(200, 0, 0.18, 'sawtooth', 0.05); beep(150, 0.16, 0.26, 'sawtooth', 0.05); break
     case 'burn': beep(110, 0, 0.3, 'sawtooth', 0.04); break
+    case 'ready': beep(988, 0, 0.1); beep(1319, 0.11, 0.12); beep(988, 0.25, 0.1); beep(1319, 0.36, 0.24); break
     case 'levelStart': beep(523, 0, 0.1); beep(659, 0.1, 0.1); beep(784, 0.2, 0.2); break
     case 'levelComplete': [523, 659, 784, 1047].forEach((f, i) => beep(f, i * 0.12, 0.22)); break
     case 'failed': [400, 330, 260].forEach((f, i) => beep(f, i * 0.16, 0.22, 'triangle')); break
@@ -689,6 +690,24 @@ function toolsHTML(snap) {
     </div>`
 }
 
+function readyAlertsHTML(snap) {
+  const lv = snap.level
+  if (!lv || !snap.slots || !snap.slots.length) return ''
+  const ready = snap.slots.map((s, i) => ({ s, i })).filter(x => x.s && x.s.state === 'ready')
+  if (!ready.length) return ''
+  return `<div class="cook-alerts" role="alert" aria-live="assertive">
+    ${ready.map(({ s, i }) => `
+      <div class="cook-alert" data-ready-alert="${i}">
+        <span class="cook-alert-ico" aria-hidden="true">🔔</span>
+        <span class="cook-alert-text">
+          <b>${esc(s.item?.name || 'Dish')} is ready in the ${esc(lv.cookName)}!</b>
+          <small>Take it to ${lv.finishDefs?.length ? 'Finish or ' : ''}Service before it burns</small>
+        </span>
+        <span class="cook-alert-time" data-burn-left="${i}"></span>
+      </div>`).join('')}
+  </div>`
+}
+
 function boardSlotsHTML(snap) {
   const lv = snap.level
   const cards = snap.slots.map((slot, i) => {
@@ -768,6 +787,7 @@ function buildHostPlayingShell(snap) {
           <div class="block-head"><h2>Waiting customers</h2><span class="muted" data-live="queue"></span></div>
           <div id="host-tickets" class="tickets board-tickets"></div>
         </section>
+        <div id="host-alerts" class="host-alerts">${readyAlertsHTML(snap)}</div>
         <section class="board-block kitchen-block">
           <div class="block-head"><h2>Kitchen floor</h2><span class="muted">live map · every chef, every station</span></div>
           <div id="board-minimap" class="minimap">${minimapHTML(snap, snap.hostId, true)}</div>
@@ -793,6 +813,7 @@ function buildHostPlayingShell(snap) {
 function updateHostPlaying(snap) {
   const lv = snap.level
   patch($('#host-tickets'), ticketsHTML(snap))
+  patch($('#host-alerts'), readyAlertsHTML(snap))
   patch($('#board-minimap'), minimapHTML(snap, snap.hostId, true))
   patch($('#board-tools'), toolsHTML(snap))
   if ($('#board-slots')) patch($('#board-slots'), boardSlotsHTML(snap))
@@ -1097,6 +1118,7 @@ function buildPlayerView(key, snap, g) {
         <div class="panel-title">Kitchen map <span class="muted" data-live="queue"></span></div>
         <div id="p-minimap">${minimapHTML(snap, g.id, false)}</div>
       </section>
+      <section id="p-alerts" class="p-alerts">${readyAlertsHTML(snap)}</section>
       <section id="p-passes"></section>
       <section class="panel tickets-panel">
         <div class="panel-title">Customer orders</div>
@@ -1154,6 +1176,7 @@ function buildPlayerResult(snap, key) {
 function updatePlayerPlaying(snap, g) {
   const p = snap.players[g.id]
   patch($('#p-minimap'), minimapHTML(snap, g.id, false))
+  patch($('#p-alerts'), readyAlertsHTML(snap))
   patch($('#p-tickets'), ticketsHTML(snap))
   if (!p) {
     patch($('#p-stations'), '')
@@ -1629,6 +1652,15 @@ function updateLive(root, snap, myId) {
       : slot.burnLeft / lv.holdTimeMs
     el.style.width = clampPct(Math.max(0, Math.min(1, f))) + '%'
   })
+  root.querySelectorAll('[data-burn-left]').forEach(el => {
+    const i = Number(el.dataset.burnLeft)
+    const slot = snap.slots[i]
+    if (!slot || slot.state !== 'ready') return
+    const text = `burns in ${fmtSec(slot.burnLeft)}`
+    if (el.textContent !== text) el.textContent = text
+    const card = el.closest('.cook-alert')
+    if (card) card.classList.toggle('urgent', slot.burnLeft <= 3500)
+  })
   root.querySelectorAll('[data-slot-status]').forEach(el => {
     const i = Number(el.dataset.slotStatus)
     const slot = snap.slots[i]
@@ -1679,6 +1711,11 @@ function maybeSound(snap) {
     toast(`${nameOf(ev.by)} declined the ${ev.itemName} pass.`)
   } else if (ev.type === 'passExpired' && ev.from === myId) {
     toast('Pass expired — nobody accepted in time.')
+  } else if (ev.type === 'ready') {
+    const dish = ev.itemName || 'Food'
+    const where = snap.level?.cookName ? ` in the ${snap.level.cookName}` : ''
+    toast(`🔔 ${dish} is ready${where}! Take it before it burns.`)
+    try { if (navigator.vibrate) navigator.vibrate([140, 70, 140]) } catch (e) {}
   }
 }
 

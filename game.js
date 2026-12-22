@@ -238,6 +238,10 @@ export function buildName(level, build) {
   if (!build) return ''
   const r = findRecipe(level, build)
   if (r) return r.name
+  if (!build.finish) {
+    const core = level.recipes.find(x => x.base === build.base && x.finish && sameMultiset(x.adds, build.adds))
+    if (core) return core.name.split(' + ')[0]
+  }
   const base = baseDefById(level, build.base)
   const parts = [cap(base?.name || 'Dish')]
   for (const id of build.adds) {
@@ -894,6 +898,7 @@ export function tick(state, dtMs) {
         slot.cookLeft = 0
         slot.state = 'ready'
         slot.burnLeft = level.holdTimeMs
+        emit(state, 'ready', { slot: i, itemName: buildName(level, slot.item), burnMs: level.holdTimeMs })
       }
     } else if (slot.state === 'ready') {
       slot.burnLeft -= dt

@@ -258,6 +258,34 @@ p { margin: 0; }
 .km-legend-item.me { color: var(--ink); font-weight: 800; }
 .km-legend-item .km-dot { width: 18px; height: 18px; font-size: .5rem; border-width: 1.5px; }
 
+/* ready-to-take cooking alerts, visible from any station */
+.cook-alerts { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; }
+.p-alerts:empty, .host-alerts:empty { display: none; }
+.host-alerts { margin: 0 0 12px; }
+.host-alerts .cook-alerts { margin-bottom: 0; }
+.cook-alert {
+  display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+  border-radius: 14px; background: #fff4d6; border: 2px solid #e5a50a;
+  color: var(--ink); box-shadow: 0 4px 12px rgba(229, 165, 10, .16);
+  animation: readyPulse 1.6s ease-in-out infinite;
+}
+.cook-alert.urgent { background: #ffe3dc; border-color: #d8432a; animation-duration: .8s; }
+.cook-alert-ico { font-size: 1.25rem; flex: none; line-height: 1; }
+.cook-alert-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.cook-alert-text b { font-size: .86rem; font-weight: 800; line-height: 1.2; }
+.cook-alert-text small { font-size: .72rem; font-weight: 700; color: #6b4c1f; line-height: 1.25; }
+.cook-alert.urgent .cook-alert-text small { color: #9b2c1c; }
+.cook-alert-time {
+  flex: none; min-width: 76px; text-align: center; font-weight: 900; font-size: .78rem;
+  font-variant-numeric: tabular-nums; background: #fff; border: 1px solid rgba(44, 28, 18, .15);
+  border-radius: 999px; padding: 4px 8px; white-space: nowrap;
+}
+@keyframes readyPulse {
+  0%, 100% { box-shadow: 0 4px 12px rgba(229, 165, 10, .16); }
+  50% { box-shadow: 0 4px 20px rgba(229, 165, 10, .5); }
+}
+@media (prefers-reduced-motion: reduce) { .cook-alert { animation: none; } }
+
 /* kitchen status under minimap */
 .kitchen-meta { display: grid; grid-template-columns: 1fr 1.2fr; gap: 12px; align-items: start; }
 .kitchen-meta.no-slots { grid-template-columns: 1fr; }

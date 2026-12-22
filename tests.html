@@ -17,7 +17,7 @@
 <script>window.addEventListener("error",e=>{document.getElementById("summary").textContent="ERR: "+e.message+" @"+e.lineno+":"+e.colno; var li=document.createElement("li"); li.textContent=(e.error&&e.error.stack)||e.message; document.getElementById("out").appendChild(li)})</script>
 <ul id="out"></ul>
 <script type="module">
-import * as G from './game.js?v=11'
+import * as G from './game.js?v=12'
 
 const out = []
 let failed = 0
@@ -141,6 +141,10 @@ function seat(st, pid, station) {
   ok(intent(st, me, { type: 'place' }).ok, 'toastie goes in the press')
   advance(st, 4300)
   eq(st.slots[0].state, 'ready', 'toastie ready')
+  eq(st.lastEvent?.type, 'ready', 'toastie press emits a ready alert event')
+  eq(st.lastEvent?.slot, 0, 'ready alert names the slot')
+  ok(String(st.lastEvent?.itemName || '').includes('Cheese & Ham'), 'ready alert carries the dish name')
+  eq(st.lastEvent?.burnMs, 10500, 'ready alert knows the burn window')
   advance(st, 10700)
   eq(st.slots[0].state, 'burnt', 'toastie burns after hold time')
   ok(intent(st, me, { type: 'clearSlot', slot: 0 }).ok, 'scrape burnt toastie')
@@ -221,6 +225,10 @@ function seat(st, pid, station) {
   ok(intent(st, me, { type: 'move', station: 'cook' }).ok, 'move cook')
   ok(intent(st, me, { type: 'place' }).ok, 'place pizza')
   advance(st, 5100)
+  eq(st.lastEvent?.type, 'ready', 'pizza oven emits a ready alert event')
+  eq(st.lastEvent?.slot, 0, 'pizza ready alert names the slot')
+  ok(String(st.lastEvent?.itemName || '').includes('Pizza'), 'pizza ready alert carries the dish name')
+  eq(st.lastEvent?.burnMs, 14000, 'pizza ready alert knows the burn window')
   ok(intent(st, me, { type: 'take', slot: 0 }).ok, 'take pizza')
   ok(intent(st, me, { type: 'move', station: 'finish' }).ok, 'move finish')
   ok(intent(st, me, { type: 'finish', addId: 'basil' }).ok, 'add basil')
