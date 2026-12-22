@@ -11,7 +11,7 @@ python3 -m http.server 8765
 
 Open `http://localhost:8765/` on the host screen, click **Open a kitchen**, then scan the QR with a phone (or open the same URL on the phone and type the 6-character room code).
 
-Rules tests live at `http://localhost:8765/tests.html` (166 checks, run in the browser).
+Rules tests live at `http://localhost:8765/tests.html` (186 checks, run in the browser).
 
 ## How a round works
 
@@ -27,9 +27,9 @@ Rules tests live at `http://localhost:8765/tests.html` (166 checks, run in the b
 
 | # | Menu | Stations | Customers / time | What's new |
 |---|---|---|---|---|
-| 1 | Ice Cream Truck | Storage, Prep, Service, Cleaning (no cooking station) | 6 / 3:00 | Cones, 3 flavours, 2 toppings; scoop and top at Prep, then serve straight away. Nothing to freeze, cook or burn |
+| 1 | Ice Cream Truck | Storage, Prep, Service, Cleaning (no cooking station) | 5 / 4:00 | Very easy intro: cones, 3 flavours, 2 toppings; scoop and top at Prep, then serve straight away. 90s patience, at most 2 customers waiting, 4 prep tools and 5 plates, quick 1.4s wash. Nothing to freeze, cook or burn |
 | 2 | Toastie Truck | same 5, Prep ×2 and Service ×2 | 8 / 3:30 | Bread with exactly 2 of 4 fillings (6 recipes); hot press burns toasties; 65 seconds of patience per customer |
-| 3 | Pizza Night | 6 stations: Storage, Prep ×2, Oven ×2, Finish, Service ×2, Cleaning | 10 / 4:20 | 12 recipes with sauce + cheese, up to 2 of 4 toppings, and optional post-bake finishing touches |
+| 3 | Pizza Night | 6 stations: Storage, Prep ×2, Oven ×2, Finish, Service ×2, Cleaning | 8 / 5:00 | 12 recipes with sauce + cheese, up to 2 of 4 toppings, and optional post-bake finishing touches. 60s patience, at most 3 customers waiting, 4.2s bake, 14s hold before burning, 5 prep tools and 6 plates, 1.6s wash |
 
 ## Rules summary
 

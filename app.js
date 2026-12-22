@@ -1,6 +1,6 @@
 import qrcode from './vendor/qrcode.mjs'
 import { openRoom, genCode, genId, roomUrl, parseJoinPayload } from './net.js?v=5'
-import * as G from './game.js?v=10'
+import * as G from './game.js?v=11'
 
 const app = document.getElementById('app')
 const toastEl = document.getElementById('toast')

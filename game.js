@@ -59,8 +59,8 @@ function makeIceCreamLevel() {
   return {
     id: 'ice-cream', name: 'Ice Cream Truck', icon: '🍦', tagline: 'Scoop, top, serve.',
     noCook: true,
-    timeSec: 180, quota: 6, maxActive: 3, spawnGapMs: 3500, patienceSec: 55, maxWalkouts: 4,
-    washMs: 2200,
+    timeSec: 240, quota: 5, maxActive: 2, spawnGapMs: 3000, patienceSec: 90, maxWalkouts: 5,
+    washMs: 1400,
     finishName: 'Finish', finishIcon: '🌿', finishVerb: 'Finish',
     baseDefs, addDefs, finishDefs: [],
     groupMax: { flavour: 1, topping: 1 }, groupMin: { flavour: 1 },
@@ -73,7 +73,7 @@ function makeIceCreamLevel() {
       { id: 'cleaning', name: 'Cleaning', icon: '🧽', cap: 1 }
     ],
     assignOrder: ['storage', 'prep', 'service', 'cleaning'],
-    tools: { prep: 3, service: 4 },
+    tools: { prep: 4, service: 5 },
     recipes,
     fixedQueue: ['vanilla', 'chocolate', 'strawberry', 'vanilla-sauce', 'chocolate-sprinkles', 'strawberry-sauce'],
     warmup: [],
@@ -183,8 +183,8 @@ function makePizzaLevel() {
   const cookName = 'Oven'
   return {
     id: 'pizzeria', name: 'Pizza Night', icon: '🍕', tagline: 'Six stations. Twelve recipes. One tiny kitchen.',
-    timeSec: 260, quota: 10, maxActive: 4, spawnGapMs: 2800, patienceSec: 40, maxWalkouts: 3,
-    washMs: 2000, cookTimeMs: 5000, holdTimeMs: 9000,
+    timeSec: 300, quota: 8, maxActive: 3, spawnGapMs: 2800, patienceSec: 60, maxWalkouts: 4,
+    washMs: 1600, cookTimeMs: 4200, holdTimeMs: 14000,
     cookName, cookIcon: '🔥', cookVerb: 'Bake', cookProgress: 'Baking', cookedWord: 'Baked',
     finishName: 'Finish', finishIcon: '🌿', finishVerb: 'Finish',
     baseDefs, addDefs, finishDefs,
@@ -201,7 +201,7 @@ function makePizzaLevel() {
       { id: 'cleaning', name: 'Cleaning', icon: '🧽', cap: 1 }
     ],
     assignOrder: ['storage', 'prep', 'cook', 'service', 'cleaning', 'finish'],
-    tools: { prep: 4, service: 5 },
+    tools: { prep: 5, service: 6 },
     recipes,
     fixedQueue: [],
     warmup: ['r1', 'r2', 'r4', 'r5', 'r11'],

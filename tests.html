@@ -17,7 +17,7 @@
 <script>window.addEventListener("error",e=>{document.getElementById("summary").textContent="ERR: "+e.message+" @"+e.lineno+":"+e.colno; var li=document.createElement("li"); li.textContent=(e.error&&e.error.stack)||e.message; document.getElementById("out").appendChild(li)})</script>
 <ul id="out"></ul>
 <script type="module">
-import * as G from './game.js?v=10'
+import * as G from './game.js?v=11'
 
 const out = []
 let failed = 0
@@ -46,6 +46,7 @@ function seat(st, pid, station) {
 {
   const st = makePlaying(0, 1)
   const me = 'h1'
+  const prepTools = st.level.tools.prep
   eq(st.phase, 'playing', 'playing after start')
   eq(st.level.stations.length, 4, 'ice cream has 4 stations')
   ok(!st.level.stations.some(s => s.id === 'cook'), 'ice cream truck has no freezer or cook station')
@@ -55,7 +56,7 @@ function seat(st, pid, station) {
   eq(st.players[me].held.base, 'cone', 'holding cone')
   ok(intent(st, me, { type: 'move', station: 'prep' }).ok, 'move to prep')
   ok(intent(st, me, { type: 'add', addId: 'vanilla' }).ok, 'add vanilla')
-  eq(st.tools.prep.clean, 2, 'one prep tool used')
+  eq(st.tools.prep.clean, prepTools - 1, 'one prep tool used')
   eq(st.tools.prep.dirty, 1, 'one prep tool dirty')
   const vanilla = st.level.recipes.find(r => r.id === 'vanilla')
   ok(G.heldMatchesRecipe(st.players[me].held, vanilla), 'vanilla cone matches straight after prep, no freezing')
@@ -71,7 +72,7 @@ function seat(st, pid, station) {
   ok(!dup.ok, 'duplicate add rejected')
   const over = intent(st, me, { type: 'add', addId: 'chocolate' })
   ok(!over.ok, 'second flavour rejected')
-  eq(st.tools.prep.clean, 0, 'three tools used')
+  eq(st.tools.prep.clean, prepTools - 3, 'three prep tools used')
   ok(intent(st, me, { type: 'move', station: 'service' }).ok, 'move to service')
   ok(st.orders.length >= 1, 'orders exist')
   // put a matching customer first so the serve path is exercised deterministically
@@ -261,6 +262,30 @@ function seat(st, pid, station) {
   eq(st.phase, 'finished', 'finished after last level')
 }
 
+// ---------- difficulty settings: level 1 very easy, level 3 easier ----------
+{
+  const st1 = makePlaying(0, 1)
+  eq(st1.level.patienceSec, 90, 'ice cream patience 90s')
+  eq(st1.level.quota, 5, 'ice cream quota 5 customers')
+  eq(st1.level.timeSec, 240, 'ice cream clock 4 minutes')
+  eq(st1.level.maxActive, 2, 'ice cream at most 2 customers waiting')
+  eq(st1.level.maxWalkouts, 5, 'ice cream tolerates up to 5 walkouts')
+  eq(st1.level.washMs, 1400, 'ice cream wash 1.4s')
+  eq(st1.level.tools.prep, 4, 'ice cream starts with 4 prep tools')
+  eq(st1.level.tools.service, 5, 'ice cream starts with 5 plates')
+  const st3 = makePlaying(2, 1)
+  eq(st3.level.patienceSec, 60, 'pizza patience 60s')
+  eq(st3.level.quota, 8, 'pizza quota 8 customers')
+  eq(st3.level.timeSec, 300, 'pizza clock 5 minutes')
+  eq(st3.level.maxActive, 3, 'pizza at most 3 customers waiting')
+  eq(st3.level.cookTimeMs, 4200, 'pizza bake 4.2s')
+  eq(st3.level.holdTimeMs, 14000, 'pizza holds 14s before burning')
+  eq(st3.level.maxWalkouts, 4, 'pizza tolerates 4 walkouts')
+  eq(st3.level.washMs, 1600, 'pizza wash 1.6s')
+  eq(st3.level.tools.prep, 5, 'pizza starts with 5 prep tools')
+  eq(st3.level.tools.service, 6, 'pizza starts with 6 plates')
+}
+
 // ---------- failure conditions ----------
 {
   const st = makePlaying(0, 1)
@@ -275,10 +300,11 @@ function seat(st, pid, station) {
   const st = makePlaying(0, 1)
   st.queue = []
   const r = st.level.recipes.find(x => x.id === 'vanilla')
-  st.orders = [1, 2, 3, 4].map(id => ({ id, recipeId: 'vanilla', recipe: r, customer: '🧑', patienceTotal: 1000, patienceLeft: 1000 }))
+  const limit = st.level.maxWalkouts
+  st.orders = Array.from({ length: limit }, (_, i) => ({ id: i + 1, recipeId: 'vanilla', recipe: r, customer: '🧑', patienceTotal: 1000, patienceLeft: 1000 }))
   G.tick(st, 600)
   G.tick(st, 600)
-  eq(st.phase, 'failed', 'four walkouts fail the level')
+  eq(st.phase, 'failed', `all ${limit} walkouts fail the level`)
   eq(st.results.reason, 'walkouts', 'walkout fail reason')
 }
 
