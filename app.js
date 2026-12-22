@@ -133,7 +133,7 @@ function showQrFull() {
   const code = host ? host.code : guest ? guest.code : ''
   if (!code) return
   const existing = document.getElementById('qr-full')
-  if (existing) { existing.remove(); return }
+  if (existing) { existing.remove(); document.body.classList.remove('qr-open'); return }
   const broker = host ? host.broker : (guest && guest.broker != null ? guest.broker : 0)
   const url = roomUrl(code, broker)
   const el = document.createElement('div')
@@ -143,12 +143,17 @@ function showQrFull() {
   el.innerHTML = `
     <div class="qr-big">${qrSvg(url, 10)}</div>
     <div class="qr-join-code">${esc(code)}</div>
-    <div class="qr-url">${esc(url)}</div>
     <div class="qr-close">Tap anywhere to close</div>`
-  el.addEventListener('click', () => el.remove())
-  document.body.appendChild(el)
-  const onKey = e => { if (e.key === 'Escape') { el.remove(); document.removeEventListener('keydown', onKey) } }
+  const onKey = e => { if (e.key === 'Escape') close() }
+  function close() {
+    el.remove()
+    document.body.classList.remove('qr-open')
+    document.removeEventListener('keydown', onKey)
+  }
+  el.addEventListener('click', close)
   document.addEventListener('keydown', onKey)
+  document.body.appendChild(el)
+  document.body.classList.add('qr-open')
 }
 
 /* ------------------------------------------------------------------ */
@@ -505,7 +510,7 @@ function buildHostLobby(snap) {
       <section class="panel join-panel">
         <div class="kicker">Room code</div>
         <div class="code-big">${esc(snap.code)}</div>
-        <div class="qr-box" id="lobby-qr"></div>
+        <button type="button" class="qr-box" id="lobby-qr" data-act="show-qr" aria-label="Show big QR code" title="Tap to enlarge"></button>
         <div class="join-actions">
           <button class="btn small" data-act="copy-link">Copy invite link</button>
           <button class="btn small ghost" data-act="show-qr">Big QR</button>
