@@ -455,8 +455,19 @@ p { margin: 0; }
 }
 .scene-kicker { font-size: .64rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #ffe2a0; }
 .station-scene figcaption b { font-size: 1.08rem; font-weight: 900; line-height: 1.15; text-shadow: 0 2px 5px rgba(0, 0, 0, .65); }
+#host-scene { display: grid; }
 #host-scene:empty { display: none; }
-#host-scene .station-scene { max-height: 170px; border-radius: 16px; }
+#host-scene .station-scene { grid-area: 1 / 1; max-height: 170px; border-radius: 16px; }
+@keyframes sceneDissolveIn {
+  from { opacity: 0; transform: scale(1.035); filter: saturate(.85) brightness(.86); }
+  to { opacity: 1; transform: scale(1); filter: none; }
+}
+@keyframes sceneDissolveOut {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.02); }
+}
+#host-scene .station-scene.scene-entering { animation: sceneDissolveIn .48s ease-out both; }
+#host-scene .station-scene.scene-leaving { animation: sceneDissolveOut .48s ease-in both; pointer-events: none; }
 
 /* phone: station photo fills a big bottom stage behind the hands and action cards */
 .phone-stage {
@@ -478,6 +489,8 @@ p { margin: 0; }
   aspect-ratio: auto; border: 0; border-radius: 0; background: transparent; box-shadow: none;
 }
 .phone-stage .station-scene img { width: 100%; height: 100%; object-fit: cover; object-position: center 52%; }
+.phone-stage .station-scene.scene-entering { animation: sceneDissolveIn .52s ease-out both; }
+.phone-stage .station-scene.scene-leaving { animation: sceneDissolveOut .52s ease-in both; pointer-events: none; }
 .phone-stage .station-scene figcaption {
   top: 0; bottom: auto; gap: 1px; padding: 12px 16px 44px;
   background: linear-gradient(to bottom, rgba(10, 5, 2, .82) 0%, rgba(10, 5, 2, .42) 55%, rgba(10, 5, 2, 0) 100%);

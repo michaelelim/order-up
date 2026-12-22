@@ -622,6 +622,28 @@ function stationSceneHTML(lv, stationId, stage = false) {
   </figure>`
 }
 
+function patchScene(el, lv, stationId, stage = false) {
+  if (!el) return
+  const key = `${stage ? 'stage' : 'banner'}:${lv?.id || ''}:${stationId || ''}`
+  if (el._sceneKey === key) return
+  const first = el._sceneKey === undefined
+  el._sceneKey = key
+  const html = stationSceneHTML(lv, stationId, stage)
+  if (!html) { el.innerHTML = ''; return }
+  const prev = el.querySelector('.station-scene:not(.scene-leaving)')
+  if (first || !prev) { el.innerHTML = html; return }
+  el.querySelectorAll('.station-scene.scene-leaving').forEach(n => n.remove())
+  prev.classList.remove('scene-entering')
+  prev.classList.add('scene-leaving')
+  el.insertAdjacentHTML('beforeend', html)
+  const next = el.querySelector('.station-scene:last-child')
+  next.classList.add('scene-entering')
+  let done = false
+  const cleanup = () => { if (done) return; done = true; prev.remove() }
+  prev.addEventListener('animationend', cleanup, { once: true })
+  setTimeout(cleanup, 750)
+}
+
 function heldReady(lv, h) {
   if (!h) return false
   if (lv.noCook) return G.missingGroups(lv, h).length === 0
@@ -1243,7 +1265,7 @@ function updatePlayerPlaying(snap, g) {
   patch($('#p-tickets'), ticketsHTML(snap))
   if (!p) {
     patch($('#p-stations'), '')
-    patch($('#p-scene-bg'), '')
+    patchScene($('#p-scene-bg'), null, null, true)
     patch($('#p-hands'), '')
     patch($('#p-passes'), '')
     patch($('#p-actions'), `<div class="panel action-panel"><p class="hint">Rejoining the kitchen… your spot will come back in a moment.</p></div>`)
@@ -1263,8 +1285,7 @@ function refreshChefParts(snap, prefix) {
   const p = snap.players[myId]
   const parts = controllerParts(snap, myId, prefix)
   patch($('#' + prefix + '-stations'), parts.stations)
-  if (prefix === 'p') patch($('#p-scene-bg'), stationSceneHTML(snap.level, p?.station, true))
-  else patch($('#host-scene'), stationSceneHTML(snap.level, p?.station))
+  patchScene($('#' + (prefix === 'p' ? 'p-scene-bg' : 'host-scene')), snap.level, p?.station, prefix === 'p')
   patch($('#' + prefix + '-hands'), parts.hands)
   patch($('#' + prefix + '-actions'), parts.actions)
   if (prefix === 'p') {
