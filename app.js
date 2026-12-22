@@ -613,6 +613,7 @@ function minimapHTML(snap, myId, big = false) {
   const at = id => players.filter(p => p.station === id)
   const chip = p => `<span class="km-chip ${p.id === myId ? 'mine' : ''}" style="--c:${p.color}" title="${esc(p.name)} · ${esc(stationName(p.station) || 'Bench')}"><i class="km-dot">${esc(initials(p.name))}</i><b>${esc(p.name)}</b></span>`
   const people = list => list.map(chip).join('')
+  const zoneCls = list => (list.length ? ' occupied' : '') + (list.some(p => p.id === myId) ? ' mine' : '')
   const mapIds = new Set(['cleaning', 'storage', 'service', 'prep', 'cook', 'finish'])
   const bench = players.filter(p => !p.station || !mapIds.has(p.station) || !stationName(p.station))
   const cells = new Array(6).fill(null)
@@ -635,19 +636,19 @@ function minimapHTML(snap, myId, big = false) {
       <span class="km-door km-door-out">OUT</span>
     </div>
     <div class="km-floor">
-      <div class="km-zone km-cleaning">
+      <div class="km-zone km-cleaning${zoneCls(at('cleaning'))}">
         <div class="km-zone-label">Cleaning<br>/ Washing</div>
         <div class="km-people">${people(at('cleaning'))}</div>
       </div>
-      <div class="km-zone km-service">
+      <div class="km-zone km-service${zoneCls(at('service'))}">
         <div class="km-zone-label">Service Area</div>
         <div class="km-people">${people(at('service'))}</div>
       </div>
-      <div class="km-zone km-storage">
+      <div class="km-zone km-storage${zoneCls(at('storage'))}">
         <div class="km-zone-label">Storage / Receiving</div>
         <div class="km-people">${people(at('storage'))}</div>
       </div>
-      <div class="km-zone km-prep">
+      <div class="km-zone km-prep${zoneCls(at('prep'))}">
         <div class="km-zone-label">Food<br>Preparation</div>
         <div class="km-people">${people(at('prep'))}</div>
       </div>
@@ -655,8 +656,8 @@ function minimapHTML(snap, myId, big = false) {
       <i class="km-dots km-dots-h1"></i>
       <i class="km-dots km-dots-v2"></i>
       <i class="km-dots km-dots-h2"></i>
-      <div class="km-island ${hasCook ? '' : 'no-cook'}">
-        ${cells.map(p => `<div class="km-cell">${p ? chip(p) : ''}</div>`).join('')}
+      <div class="km-island ${hasCook ? '' : 'no-cook'}${cells.some(Boolean) ? ' occupied' : ''}">
+        ${cells.map(p => `<div class="km-cell${p ? ' occupied' : ''}${p && p.id === myId ? ' mine' : ''}">${p ? chip(p) : ''}</div>`).join('')}
         <div class="km-island-label"><b>${hasCook ? 'Meal Cooking' : 'No Cooking'}</b><span>${hasCook ? cookSub : `${level.icon || '🍦'} Scoop, top & serve`}</span></div>
       </div>
     </div>
