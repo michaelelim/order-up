@@ -17,7 +17,7 @@
 <script>window.addEventListener("error",e=>{document.getElementById("summary").textContent="ERR: "+e.message+" @"+e.lineno+":"+e.colno; var li=document.createElement("li"); li.textContent=(e.error&&e.error.stack)||e.message; document.getElementById("out").appendChild(li)})</script>
 <ul id="out"></ul>
 <script type="module">
-import * as G from './game.js?v=5'
+import * as G from './game.js?v=9'
 
 const out = []
 let failed = 0
@@ -42,11 +42,14 @@ function seat(st, pid, station) {
   return intent(st, pid, { type: 'move', station })
 }
 
-// ---------- level 1: full flow ----------
+// ---------- level 1: no cooking, scoop and serve ----------
 {
   const st = makePlaying(0, 1)
   const me = 'h1'
   eq(st.phase, 'playing', 'playing after start')
+  eq(st.level.stations.length, 4, 'ice cream has 4 stations')
+  ok(!st.level.stations.some(s => s.id === 'cook'), 'ice cream truck has no freezer or cook station')
+  eq(st.slots.length, 0, 'ice cream truck has no cooking slots')
   eq(st.players[me].station, 'storage', 'solo host seated at storage')
   ok(intent(st, me, { type: 'takeBase', baseId: 'cone' }).ok, 'take cone')
   eq(st.players[me].held.base, 'cone', 'holding cone')
@@ -54,6 +57,11 @@ function seat(st, pid, station) {
   ok(intent(st, me, { type: 'add', addId: 'vanilla' }).ok, 'add vanilla')
   eq(st.tools.prep.clean, 2, 'one prep tool used')
   eq(st.tools.prep.dirty, 1, 'one prep tool dirty')
+  const vanilla = st.level.recipes.find(r => r.id === 'vanilla')
+  ok(G.heldMatchesRecipe(st.players[me].held, vanilla), 'vanilla cone matches straight after prep, no freezing')
+  ok(!st.players[me].held.cooked, 'ice cream is never marked cooked')
+  ok(!intent(st, me, { type: 'place' }).ok, 'cannot place anything in a freezer')
+  ok(!intent(st, me, { type: 'move', station: 'cook' }).ok, 'cannot move to a removed freezer station')
   ok(intent(st, me, { type: 'move', station: 'storage' }).ok, 'back to storage')
   ok(intent(st, me, { type: 'takeBase', baseId: 'cone' }).ok, 'new cone replaces held')
   ok(intent(st, me, { type: 'move', station: 'prep' }).ok, 'move to prep')
@@ -64,14 +72,6 @@ function seat(st, pid, station) {
   const over = intent(st, me, { type: 'add', addId: 'chocolate' })
   ok(!over.ok, 'second flavour rejected')
   eq(st.tools.prep.clean, 0, 'three tools used')
-  ok(intent(st, me, { type: 'move', station: 'cook' }).ok, 'move to freezer')
-  ok(intent(st, me, { type: 'place' }).ok, 'place in freezer')
-  eq(st.slots[0].state, 'cooking', 'slot cooking')
-  ok(!intent(st, me, { type: 'take', slot: 0 }).ok, 'cannot take while cooking')
-  advance(st, 2700)
-  eq(st.slots[0].state, 'ready', 'slot ready after cook time')
-  ok(intent(st, me, { type: 'take', slot: 0 }).ok, 'take frozen')
-  ok(st.players[me].held.cooked, 'held marked cooked')
   ok(intent(st, me, { type: 'move', station: 'service' }).ok, 'move to service')
   ok(st.orders.length >= 1, 'orders exist')
   // put a matching customer first so the serve path is exercised deterministically
@@ -83,6 +83,16 @@ function seat(st, pid, station) {
   ok(st.levelScore > before, 'score increased')
   eq(st.served, 1, 'served 1')
   eq(st.tools.service.dirty, 1, 'one plate dirty')
+
+  // a plain cone does not match a flavoured order and does not claim to be uncooked
+  st.orders = [{ id: 778, recipeId: 'vanilla', recipe: vanilla, customer: '🧑', patienceTotal: 40000, patienceLeft: 40000 }]
+  intent(st, me, { type: 'move', station: 'prep' })
+  intent(st, me, { type: 'move', station: 'storage' })
+  intent(st, me, { type: 'takeBase', baseId: 'cone' })
+  intent(st, me, { type: 'move', station: 'service' })
+  const plain = intent(st, me, { type: 'serve', orderId: 778 })
+  ok(!plain.ok && plain.error.includes('does not match'), 'plain cone rejected as wrong order, not uncooked')
+  ok(!plain.error.includes('frozen') && !plain.error.includes('cooked yet'), 'ice cream error never mentions freezing')
 
   // dirty tools block prep
   for (const id of st.order) st.players[id].station = null
@@ -103,20 +113,36 @@ function seat(st, pid, station) {
   eq(st.tools.prep.dirty, 0, 'dirty cleared')
 }
 
-// ---------- level 1: burn and clear ----------
+// ---------- level 1: complete a cone straight from prep ----------
 {
   const st = makePlaying(0, 1)
   const me = 'h1'
-  intent(st, me, { type: 'takeBase', baseId: 'cone' })
+  st.queue = []
+  const vanilla = st.level.recipes.find(r => r.id === 'vanilla')
+  st.orders = [{ id: 881, recipeId: 'vanilla', recipe: vanilla, customer: '🧑', patienceTotal: 40000, patienceLeft: 30000 }]
+  ok(intent(st, me, { type: 'takeBase', baseId: 'cone' }).ok, 'one: take cone')
+  ok(intent(st, me, { type: 'move', station: 'prep' }).ok, 'one: move prep')
+  ok(intent(st, me, { type: 'add', addId: 'vanilla' }).ok, 'one: scoop vanilla')
+  ok(intent(st, me, { type: 'move', station: 'service' }).ok, 'one: move straight to service')
+  ok(intent(st, me, { type: 'serve', orderId: 881 }).ok, 'one: serve without any cooking')
+  eq(st.phase, 'levelComplete', 'ice cream level completes on a direct prep-to-service serve')
+}
+
+// ---------- level 2: cooking still works, burn and clear ----------
+{
+  const st = makePlaying(1, 1)
+  const me = 'h1'
+  intent(st, me, { type: 'takeBase', baseId: 'bread' })
   intent(st, me, { type: 'move', station: 'prep' })
-  intent(st, me, { type: 'add', addId: 'chocolate' })
+  intent(st, me, { type: 'add', addId: 'cheese' })
+  intent(st, me, { type: 'add', addId: 'ham' })
   intent(st, me, { type: 'move', station: 'cook' })
-  intent(st, me, { type: 'place' })
-  advance(st, 2600)
-  eq(st.slots[0].state, 'ready', 'ready')
-  advance(st, 18500)
-  eq(st.slots[0].state, 'burnt', 'burns after hold time')
-  ok(intent(st, me, { type: 'clearSlot', slot: 0 }).ok, 'clear burnt')
+  ok(intent(st, me, { type: 'place' }).ok, 'toastie goes in the press')
+  advance(st, 4300)
+  eq(st.slots[0].state, 'ready', 'toastie ready')
+  advance(st, 10700)
+  eq(st.slots[0].state, 'burnt', 'toastie burns after hold time')
+  ok(intent(st, me, { type: 'clearSlot', slot: 0 }).ok, 'scrape burnt toastie')
   eq(st.slots[0], null, 'slot empty after clear')
   eq(st.wasted, 1, 'wasted counted')
 }

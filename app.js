@@ -1,6 +1,6 @@
 import qrcode from './vendor/qrcode.mjs'
 import { openRoom, genCode, genId, roomUrl, parseJoinPayload } from './net.js?v=5'
-import * as G from './game.js?v=5'
+import * as G from './game.js?v=9'
 
 const app = document.getElementById('app')
 const toastEl = document.getElementById('toast')
@@ -542,9 +542,9 @@ function buildHostLobby(snap) {
     </div>
     <section class="how-row">
       <div class="how-card"><b>1 · Pick a station</b><span>Every station fits a set number of chefs. Tap a location to move there.</span></div>
-      <div class="how-card"><b>2 · Follow the flow</b><span>Storage → Prep → Cooking → Service. Prep tools and plates get dirty as you use them.</span></div>
+      <div class="how-card"><b>2 · Follow the flow</b><span>Storage → Prep → then cook or serve. Prep tools and plates get dirty as you use them.</span></div>
       <div class="how-card"><b>3 · Wash up</b><span>When tools run out, someone walks to Cleaning and washes that station's tools.</span></div>
-      <div class="how-card"><b>4 · Beat the clock</b><span>Serve every customer before their patience runs out. Burnt food clogs the cooking slots.</span></div>
+      <div class="how-card"><b>4 · Beat the clock</b><span>Serve every customer before their patience runs out. On cooked menus, burnt food clogs the cooking slots.</span></div>
     </section>
   </div>`
 }
@@ -588,6 +588,22 @@ function updateHostLobby(snap) {
   } else if (disc && host && !host.disconnected) disc.remove()
 }
 
+function heldReady(lv, h) {
+  if (!h) return false
+  if (lv.noCook) return G.missingGroups(lv, h).length === 0
+  return !!h.cooked
+}
+
+function heldStatusHTML(lv, h) {
+  if (lv.noCook) {
+    return heldReady(lv, h)
+      ? `<span class="held-status ok">✅ Ready to serve</span>`
+      : `<span class="held-status">⏳ Finish at Prep</span>`
+  }
+  const ok = !!h?.cooked
+  return `<span class="held-status ${ok ? 'ok' : ''}">${ok ? '✅ ' + esc(lv.cookedWord) : '⏳ needs ' + esc(lv.cookName)}</span>`
+}
+
 function minimapHTML(snap, myId, big = false) {
   const level = snap.level
   if (!level) return ''
@@ -604,6 +620,7 @@ function minimapHTML(snap, myId, big = false) {
   if (level.stations.some(s => s.id === 'finish')) {
     for (const p of at('finish')) { const i = [5, 4, 3, 1, 0, 2].find(c => !cells[c]); if (i != null) cells[i] = p }
   }
+  const hasCook = level.stations.some(s => s.id === 'cook')
   const fin = (level.finishDefs && level.finishDefs.length) ? level.stations.find(s => s.id === 'finish') : null
   const cookSub = `${level.cookIcon || '🍳'} ${esc(level.cookName || 'Cooking')}${fin ? ` · ${fin.icon} ${esc(fin.name)}` : ''}`
   const summary = players.map(p => `${p.name} at ${stationName(p.station) || 'bench'}`).join('; ')
@@ -637,9 +654,9 @@ function minimapHTML(snap, myId, big = false) {
       <i class="km-dots km-dots-h1"></i>
       <i class="km-dots km-dots-v2"></i>
       <i class="km-dots km-dots-h2"></i>
-      <div class="km-island">
+      <div class="km-island ${hasCook ? '' : 'no-cook'}">
         ${cells.map(p => `<div class="km-cell">${p ? chip(p) : ''}</div>`).join('')}
-        <div class="km-island-label"><b>Meal Cooking</b><span>${cookSub}</span></div>
+        <div class="km-island-label"><b>${hasCook ? 'Meal Cooking' : 'No Cooking'}</b><span>${hasCook ? cookSub : `${level.icon || '🍦'} Scoop, top & serve`}</span></div>
       </div>
     </div>
     ${bench.length ? `<div class="km-bench"><span class="km-bench-label">Bench</span>${people(bench)}</div>` : ''}
@@ -715,12 +732,15 @@ function sideInfoHTML(snap) {
     <ul class="tip-list">${(lv.tips || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul>
     <div class="legend">
       <div><i class="pip clean"></i> clean tool &nbsp; <i class="pip dirty"></i> dirty tool — wash at Cleaning</div>
-      <div>⏳ ${esc(lv.cookProgress)} &nbsp; ✅ ready &nbsp; 🔥 burnt</div>
+      ${lv.noCook
+        ? `<div>✅ ready to serve — no cooking station on this menu</div>`
+        : `<div>⏳ ${esc(lv.cookProgress)} &nbsp; ✅ ready &nbsp; 🔥 burnt</div>`}
     </div>`
 }
 
 function buildHostPlayingShell(snap) {
   const lv = snap.level
+  const hasCook = lv.stations.some(s => s.id === 'cook')
   const chefName = snap.players[snap.hostId]?.name || 'Host'
   return `
   <div class="screen host">
@@ -751,15 +771,15 @@ function buildHostPlayingShell(snap) {
         <section class="board-block kitchen-block">
           <div class="block-head"><h2>Kitchen floor</h2><span class="muted">live map · every chef, every station</span></div>
           <div id="board-minimap" class="minimap">${minimapHTML(snap, snap.hostId, true)}</div>
-          <div class="kitchen-meta">
+          <div class="kitchen-meta ${hasCook ? '' : 'no-slots'}">
             <div id="board-tools" class="tools-box">${toolsHTML(snap)}</div>
-            <div id="board-slots" class="slot-cards">${boardSlotsHTML(snap)}</div>
+            ${hasCook ? `<div id="board-slots" class="slot-cards">${boardSlotsHTML(snap)}</div>` : ''}
           </div>
         </section>
       </main>
       ${snap.hostPlays ? `
       <aside class="chef-card panel">
-        <div class="chef-head"><span class="kicker">You are cooking too</span><b class="chef-name"><i class="dot" style="--c:${snap.players[snap.hostId]?.color || '#e4572e'}"></i>${esc(chefName)}</b></div>
+        <div class="chef-head"><span class="kicker">You are on shift too</span><b class="chef-name"><i class="dot" style="--c:${snap.players[snap.hostId]?.color || '#e4572e'}"></i>${esc(chefName)}</b></div>
         <div id="host-stations" class="loc-grid"></div>
         <div id="host-hands"></div>
         <div id="host-actions"></div>
@@ -775,7 +795,7 @@ function updateHostPlaying(snap) {
   patch($('#host-tickets'), ticketsHTML(snap))
   patch($('#board-minimap'), minimapHTML(snap, snap.hostId, true))
   patch($('#board-tools'), toolsHTML(snap))
-  patch($('#board-slots'), boardSlotsHTML(snap))
+  if ($('#board-slots')) patch($('#board-slots'), boardSlotsHTML(snap))
   if (snap.hostPlays) refreshChefParts(snap, 'host')
   const warn = $('.conn-warn')
   if (host && host.disconnected && !warn) {
@@ -1260,7 +1280,7 @@ function incomingPassesHTML(snap, p) {
         <div class="held pass-held">
           <span class="held-icons">${x.item.icons.map(i => `<span>${i}</span>`).join('')}</span>
           <span class="held-name">${esc(x.item.name)}</span>
-          <span class="held-status ${x.item.cooked ? 'ok' : ''}">${x.item.cooked ? '✅ ' + esc(lv.cookedWord) : '⏳ needs ' + esc(lv.cookName)}</span>
+          ${heldStatusHTML(lv, x.item)}
         </div>
         <div class="pass-offer-btns">
           <button class="btn primary" data-act="pass-accept" data-pass="${x.id}" ${canAccept ? '' : 'disabled'}>Accept</button>
@@ -1293,7 +1313,7 @@ function handsHTML(snap, p) {
     <div class="held">
       <span class="held-icons">${h.icons.map(x => `<span>${x}</span>`).join('')}</span>
       <span class="held-name">${esc(h.name)}</span>
-      <span class="held-status ${h.cooked ? 'ok' : ''}">${h.cooked ? '✅ ' + esc(lv.cookedWord) : '⏳ needs ' + esc(lv.cookName)}</span>
+      ${heldStatusHTML(lv, h)}
     </div>`
   const outgoing = (snap.passes || []).find(x => x.from === p.id)
   if (outgoing) {
@@ -1380,7 +1400,7 @@ function prepHTML(snap, p) {
   if (!p.held) {
     return actionShell(`🥄 Prep`, `${toolRow}<p class="hint">Bring a base from Storage first — it is sitting on the shelf at the top left of the map.</p>`)
   }
-  if (p.held.cooked) {
+  if (!lv.noCook && p.held.cooked) {
     return actionShell(`🥄 Prep`, `${toolRow}<p class="hint">That is already ${esc(lv.cookedWord.toLowerCase())}. Take it to ${lv.finishDefs.length ? 'Finish or ' : ''}Service.</p>`)
   }
   if (p.held.finish) {
@@ -1411,7 +1431,11 @@ function prepHTML(snap, p) {
     ${toolRow}
     <div class="current-build"><span class="muted">Building</span> <b>${p.held.icons.join(' ')} ${esc(p.held.name)}</b></div>
     ${groupBlocks}
-    ${missing.length ? `<p class="hint">Still needed: <b>${esc(missing.join(' and '))}</b></p>` : `<p class="ok-line">✓ Ready for the ${esc(lv.cookName)}</p>`}`)
+    ${missing.length
+      ? `<p class="hint">Still needed: <b>${esc(missing.join(' and '))}</b></p>`
+      : lv.noCook
+        ? `<p class="ok-line">✓ Ready to serve — take it to Service.</p>`
+        : `<p class="ok-line">✓ Ready for the ${esc(lv.cookName)}</p>`}`)
 }
 
 function cookHTML(snap, p) {
@@ -1531,10 +1555,13 @@ function serviceHTML(snap, p) {
         ${cta}
       </div>`
   }).join('')
-  const notCooked = p.held && !p.held.cooked ? `<p class="hint">Your dish is not ${esc(lv.cookedWord.toLowerCase())} yet.</p>` : ''
-  const noMatch = p.held && p.held.cooked && !snap.orders.some(o => G.heldMatchesRecipe(p.held, o.recipe))
+  const ready = heldReady(lv, p.held)
+  const notCooked = p.held && !ready && !lv.noCook ? `<p class="hint">Your dish is not ${esc(lv.cookedWord.toLowerCase())} yet.</p>` : ''
+  const notBuilt = p.held && !ready && lv.noCook
+    ? `<p class="hint">Not ready yet — add <b>${esc(G.missingGroups(lv, p.held).join(' and '))}</b> at Prep.</p>` : ''
+  const noMatch = p.held && ready && !snap.orders.some(o => G.heldMatchesRecipe(p.held, o.recipe))
     ? `<p class="hint">Nobody ordered <b>${esc(p.held.name)}</b> right now. Check the tickets, or drop it with the Drop button above.</p>` : ''
-  return actionShell(`🛎️ Service`, `${toolRow}${notCooked}${noMatch}<div class="order-list">${list}</div>`)
+  return actionShell(`🛎️ Service`, `${toolRow}${notCooked}${notBuilt}${noMatch}<div class="order-list">${list}</div>`)
 }
 
 function cleaningHTML(snap, p) {

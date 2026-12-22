@@ -11,7 +11,7 @@ python3 -m http.server 8765
 
 Open `http://localhost:8765/` on the host screen, click **Open a kitchen**, then scan the QR with a phone (or open the same URL on the phone and type the 6-character room code).
 
-Rules tests live at `http://localhost:8765/tests.html` (151 checks, run in the browser).
+Rules tests live at `http://localhost:8765/tests.html` (161 checks, run in the browser).
 
 ## How a round works
 
@@ -19,7 +19,7 @@ Rules tests live at `http://localhost:8765/tests.html` (151 checks, run in the b
 2. The kitchen map at the top of every phone and on the host board is a floorplan of the kitchen: **Cleaning / Washing** top left, **Service Area** top right, a six-cell **Meal Cooking** island in the centre (with the Finish station for pizza), **Storage / Receiving** bottom left and **Food Preparation** bottom right. Every connected chef appears as a coloured marker in the zone where they are standing, with a legend naming everyone.
 3. Tapping a location moves you there. The buttons below change to whatever that station lets you do with your current item.
 4. **Passing items:** while holding something, press **Pass**, pick another station that has a chef, and wait. The item stays in your hands until a chef at that station taps **Accept**; they can also **Decline**, or you can **Cancel**. While an offer is open you cannot move, drop, use or replace the item. A chef with full hands or mid-wash cannot accept, and offers expire after 20 seconds. The receiving phone gets a pass card just under the map, a sound and a toast.
-5. The pipeline is **Storage → Prep → Cooking → Service** (Level 3 adds **Finish** between Cooking and Service).
+5. Where a menu has a cooking station, the pipeline is **Storage → Prep → Cooking → Service** (Level 3 adds **Finish** between Cooking and Service). The Ice Cream Truck has **no cooking station**: a cone is ready to serve as soon as its flavour (and optional topping) is added at Prep.
 6. Prep and Service use up clean tools (scoops, plates). When they run out, that station is blocked until someone walks to **Cleaning** and washes that station's dirty tools. Washing takes about two seconds and locks the washer in place.
 7. Customers arrive with tickets and a patience bar. A finished dish goes to a matching customer at Service. Fast service earns tips; serving in a row builds a combo bonus. Too many walkouts, or an empty clock, fails the level.
 
@@ -27,13 +27,14 @@ Rules tests live at `http://localhost:8765/tests.html` (151 checks, run in the b
 
 | # | Menu | Stations | Customers / time | What's new |
 |---|---|---|---|---|
-| 1 | Ice Cream Truck | Storage, Prep, Freezer (Cooking), Service, Cleaning | 6 / 3:00 | Cones, 3 flavours, 2 toppings; soft-serve cones must be frozen before serving and melt if left ready too long |
+| 1 | Ice Cream Truck | Storage, Prep, Service, Cleaning (no cooking station) | 6 / 3:00 | Cones, 3 flavours, 2 toppings; scoop and top at Prep, then serve straight away. Nothing to freeze, cook or burn |
 | 2 | Toastie Truck | same 5, Prep ×2 and Service ×2 | 8 / 3:30 | Bread with exactly 2 of 4 fillings (6 recipes); hot press burns toasties; faster customers |
 | 3 | Pizza Night | 6 stations: Storage, Prep ×2, Oven ×2, Finish, Service ×2, Cleaning | 10 / 4:20 | 12 recipes with sauce + cheese, up to 2 of 4 toppings, and optional post-bake finishing touches |
 
 ## Rules summary
 
 - Only the host controls Start / Next / Retry / Lobby / Start level. By default the host also plays a chef on the same device; toggle that off in the lobby to referee only.
+- Ice cream is never frozen or cooked. A cone is servable the moment its flavour is scooped; the optional topping can still be added before serving. There is no cooking slot or burn timer on the Ice Cream Truck.
 - Passes always need the receiving chef's consent. One chef can have one outgoing offer at a time; multiple offers can be waiting for the same station and the first chef there to accept gets the item. Offers are cleared on level start, lobby return, sender disconnect or after 20 seconds.
 - The host tab owns all state and sends snapshots about five times a second while a level runs. Phones only send intents; the host decides what is allowed and sends errors back as toasts.
 - Deadlines are sent as remaining milliseconds, so phone clock skew does not matter.

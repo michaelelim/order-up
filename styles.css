@@ -236,6 +236,8 @@ p { margin: 0; }
   background: rgba(255, 253, 249, .94); border: 1px solid var(--line); border-radius: 999px;
   text-align: center; white-space: nowrap; pointer-events: none; z-index: 3; max-width: 94%;
 }
+.km-island.no-cook .km-cell { border-color: transparent; }
+.km-island.no-cook .km-island-label { border-radius: 14px; white-space: normal; max-width: 86%; }
 .km-island-label b { font-size: var(--km-fs); line-height: 1.12; font-weight: 800; }
 .km-island-label span { font-size: clamp(.47rem, .78vw, .66rem); line-height: 1.1; font-weight: 700; color: var(--muted); }
 .km-chip { display: inline-flex; align-items: center; gap: clamp(3px, .45vw, 6px); min-width: 0; max-width: 100%; }
@@ -258,6 +260,7 @@ p { margin: 0; }
 
 /* kitchen status under minimap */
 .kitchen-meta { display: grid; grid-template-columns: 1fr 1.2fr; gap: 12px; align-items: start; }
+.kitchen-meta.no-slots { grid-template-columns: 1fr; }
 .tools-box { background: #fff8ef; border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .tool-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .8rem; font-weight: 700; }
 .tool-label { color: var(--muted); font-weight: 800; font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; }

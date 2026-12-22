@@ -55,33 +55,32 @@ function makeIceCreamLevel() {
       })
     }
   }
-  const cookName = 'Freezer'
+  recipes.forEach(r => { r.noCook = true })
   return {
-    id: 'ice-cream', name: 'Ice Cream Truck', icon: '🍦', tagline: 'Scoop, top, freeze, serve.',
+    id: 'ice-cream', name: 'Ice Cream Truck', icon: '🍦', tagline: 'Scoop, top, serve.',
+    noCook: true,
     timeSec: 180, quota: 6, maxActive: 3, spawnGapMs: 3500, patienceSec: 55, maxWalkouts: 4,
-    washMs: 2200, cookTimeMs: 2600, holdTimeMs: 18000,
-    cookName, cookIcon: '🧊', cookVerb: 'Freeze', cookProgress: 'Freezing', cookedWord: 'Frozen',
+    washMs: 2200,
     finishName: 'Finish', finishIcon: '🌿', finishVerb: 'Finish',
     baseDefs, addDefs, finishDefs: [],
     groupMax: { flavour: 1, topping: 1 }, groupMin: { flavour: 1 },
     groupLabels: { flavour: 'Flavour (pick 1)', topping: 'Topping (optional)' },
-    cookSlots: 2, prepCap: 1,
+    cookSlots: 0, prepCap: 1,
     stations: [
       { id: 'storage', name: 'Storage', icon: '📦', cap: 1 },
       { id: 'prep', name: 'Prep', icon: '🥄', cap: 1 },
-      { id: 'cook', name: cookName, icon: '🧊', cap: 1 },
       { id: 'service', name: 'Service', icon: '🛎️', cap: 1 },
       { id: 'cleaning', name: 'Cleaning', icon: '🧽', cap: 1 }
     ],
-    assignOrder: ['storage', 'prep', 'cook', 'service', 'cleaning'],
+    assignOrder: ['storage', 'prep', 'service', 'cleaning'],
     tools: { prep: 3, service: 4 },
     recipes,
     fixedQueue: ['vanilla', 'chocolate', 'strawberry', 'vanilla-sauce', 'chocolate-sprinkles', 'strawberry-sauce'],
     warmup: [],
     tips: [
-      'Flow: Storage → Prep → Freezer → Service.',
+      'Flow: Storage → Prep → Service. No cooking on the ice cream truck — scoop it, top it, serve it!',
       'Each scoop uses a clean prep tool. When they run out, wash them at Cleaning.',
-      'Frozen cones melt if they wait too long. Serve them while they glow!'
+      'Cones are ready as soon as the order is built. Watch the patience bars!'
     ]
   }
 }
@@ -271,7 +270,8 @@ export function buildIcons(level, build) {
 }
 
 export function heldMatchesRecipe(held, recipe) {
-  if (!held || !recipe || !held.cooked) return false
+  if (!held || !recipe) return false
+  if (!recipe.noCook && !held.cooked) return false
   if (held.base !== recipe.base) return false
   if ((held.finish || null) !== (recipe.finish || null)) return false
   return sameMultiset(held.adds, recipe.adds)
@@ -618,6 +618,7 @@ export function applyIntent(state, playerId, msg, now = Date.now()) {
       return { ok: true }
     }
     case 'place': {
+      if (level.noCook || !stationById(level, 'cook')) return fail(state, 'There is no cooking station on this menu.')
       if (p.station !== 'cook') return fail(state, `Go to ${level.cookName} to ${level.cookVerb.toLowerCase()} it.`)
       if (p.busy) return fail(state, 'Finish what you are doing first.')
       if (!p.held) return fail(state, 'You are not holding anything.')
@@ -635,6 +636,7 @@ export function applyIntent(state, playerId, msg, now = Date.now()) {
       return { ok: true }
     }
     case 'take': {
+      if (level.noCook || !stationById(level, 'cook')) return fail(state, 'There is no cooking station on this menu.')
       if (p.station !== 'cook') return fail(state, `Go to ${level.cookName} to collect cooked food.`)
       if (p.busy) return fail(state, 'Finish what you are doing first.')
       const slot = state.slots[msg.slot]
@@ -648,6 +650,7 @@ export function applyIntent(state, playerId, msg, now = Date.now()) {
       return { ok: true }
     }
     case 'clearSlot': {
+      if (level.noCook || !stationById(level, 'cook')) return fail(state, 'There is no cooking station on this menu.')
       if (p.station !== 'cook') return fail(state, `Go to ${level.cookName} to clear the slot.`)
       if (p.busy) return fail(state, 'Finish what you are doing first.')
       const slot = state.slots[msg.slot]
@@ -729,7 +732,7 @@ export function applyIntent(state, playerId, msg, now = Date.now()) {
       const order = state.orders[oi]
       const recipe = level.recipes.find(r => r.id === order.recipeId)
       if (!heldMatchesRecipe(p.held, recipe)) {
-        if (!p.held.cooked) return fail(state, `That is not ${level.cookedWord.toLowerCase()} yet.`)
+        if (!level.noCook && !p.held.cooked) return fail(state, `That is not ${level.cookedWord.toLowerCase()} yet.`)
         return fail(state, `That does not match ${order.customer}'s order: ${recipe.name}.`)
       }
       const tools = state.tools.service
@@ -919,6 +922,7 @@ function publicLevel(level) {
     baseDefs: level.baseDefs, addDefs: level.addDefs, finishDefs: level.finishDefs,
     groupMax: level.groupMax, groupMin: level.groupMin, groupLabels: level.groupLabels,
     cookName: level.cookName, cookIcon: level.cookIcon, cookVerb: level.cookVerb,
+    noCook: !!level.noCook,
     cookProgress: level.cookProgress, cookedWord: level.cookedWord, finishName: level.finishName, finishIcon: level.finishIcon,
     cookTimeMs: level.cookTimeMs, holdTimeMs: level.holdTimeMs, washMs: level.washMs,
     quota: level.quota, timeSec: level.timeSec, maxWalkouts: level.maxWalkouts,
@@ -956,7 +960,7 @@ export function makeSnapshot(state) {
     patienceTotal: o.patienceTotal, patienceLeft: Math.max(0, Math.round(o.patienceLeft)),
     recipe: {
       id: o.recipe.id, base: o.recipe.base, adds: [...o.recipe.adds], finish: o.recipe.finish || null,
-      name: o.recipe.name, icons: o.recipe.icons
+      noCook: !!o.recipe.noCook, name: o.recipe.name, icons: o.recipe.icons
     }
   }))
   return {
