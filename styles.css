@@ -361,14 +361,29 @@ p { margin: 0; }
 .host-bg .station-scene.scene-leaving { animation: sceneDissolveOut .52s ease-in both; }
 .screen.host > :not(.host-bg) { position: relative; z-index: 1; }
 .screen.host .board-block, .screen.host .chef-card, .screen.host .host-side {
-  background: rgba(255, 251, 244, .95);
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  background: rgba(255, 251, 244, .68);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
 }
 .screen.host .host-head {
-  background: rgba(255, 249, 238, .94);
+  background: rgba(255, 249, 238, .8);
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   padding: 10px 12px; border-radius: 18px; border: 1px solid var(--line);
   box-shadow: 0 4px 16px rgba(90, 52, 20, .1);
+}
+.screen.host .board-block .ticket,
+.screen.host .tools-box,
+.screen.host .slot-cards .slot,
+.screen.host #host-hands .hands,
+.screen.host #host-actions .action-panel {
+  background: rgba(255, 252, 246, .76);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+.screen.host .host-map-panel .km-floor,
+.screen.host .host-map-panel .km-island {
+  background: rgba(255, 253, 249, .72);
+}
+.screen.host .host-map-panel .km-island-label {
+  background: rgba(255, 253, 249, .78);
 }
 .chef-name { display: inline-flex; align-items: center; gap: 7px; font-size: 1.05rem; font-weight: 900; }
 .host-side h2 { margin: 4px 0 6px; font-size: 1.3rem; }
