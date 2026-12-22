@@ -622,6 +622,22 @@ function stationSceneHTML(lv, stationId, stage = false) {
   </figure>`
 }
 
+const preloadedScenes = new Set()
+
+function preloadScenes(lv, stage = false) {
+  if (!lv) return
+  for (const st of lv.stations) {
+    const src = stationSceneSrc(lv, st.id, stage)
+    if (!src) continue
+    const url = `${src}?v=${stage ? 1 : 2}`
+    if (preloadedScenes.has(url)) continue
+    preloadedScenes.add(url)
+    const im = new Image()
+    im.src = url
+    im.decode?.().catch(() => {})
+  }
+}
+
 function patchScene(el, lv, stationId, stage = false) {
   if (!el) return
   const key = `${stage ? 'stage' : 'banner'}:${lv?.id || ''}:${stationId || ''}`
@@ -889,6 +905,7 @@ function buildHostPlayingShell(snap) {
 
 function updateHostPlaying(snap) {
   const lv = snap.level
+  preloadScenes(lv, false)
   patch($('#host-tickets'), ticketsHTML(snap))
   patch($('#host-alerts'), readyAlertsHTML(snap))
   patch($('#board-minimap'), minimapHTML(snap, snap.hostId, true))
@@ -1260,6 +1277,7 @@ function buildPlayerResult(snap, key) {
 
 function updatePlayerPlaying(snap, g) {
   const p = snap.players[g.id]
+  preloadScenes(snap.level, true)
   patch($('#p-minimap'), minimapHTML(snap, g.id, false))
   patch($('#p-alerts'), readyAlertsHTML(snap))
   patch($('#p-tickets'), ticketsHTML(snap))
