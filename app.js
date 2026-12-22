@@ -589,6 +589,35 @@ function updateHostLobby(snap) {
   } else if (disc && host && !host.disconnected) disc.remove()
 }
 
+const STATION_SCENES = {
+  storage: 'img/stations/storage.jpg',
+  prep: 'img/stations/prep.jpg',
+  finish: 'img/stations/finish.jpg',
+  service: 'img/stations/service.jpg',
+  cleaning: 'img/stations/cleaning.jpg'
+}
+
+function stationSceneSrc(lv, stationId) {
+  if (!lv || !stationId) return ''
+  if (stationId === 'cook') {
+    if (lv.id === 'pizzeria') return 'img/stations/oven.jpg'
+    if (lv.id === 'toasties') return 'img/stations/press.jpg'
+    return ''
+  }
+  return STATION_SCENES[stationId] || ''
+}
+
+function stationSceneHTML(lv, stationId) {
+  const src = stationSceneSrc(lv, stationId)
+  if (!src) return ''
+  const st = lv.stations.find(s => s.id === stationId)
+  const label = st ? st.name : stationId
+  return `<figure class="station-scene">
+    <img src="${src}?v=1" alt="View from the ${esc(label)} at the ${esc(lv.name)}" width="960" height="319" decoding="async" draggable="false">
+    <figcaption><span class="scene-kicker">You are at</span><b>${st?.icon || ''} ${esc(label)}</b></figcaption>
+  </figure>`
+}
+
 function heldReady(lv, h) {
   if (!h) return false
   if (lv.noCook) return G.missingGroups(lv, h).length === 0
@@ -802,6 +831,7 @@ function buildHostPlayingShell(snap) {
       <aside class="chef-card panel">
         <div class="chef-head"><span class="kicker">You are on shift too</span><b class="chef-name"><i class="dot" style="--c:${snap.players[snap.hostId]?.color || '#e4572e'}"></i>${esc(chefName)}</b></div>
         <div id="host-stations" class="loc-grid"></div>
+        <div id="host-scene">${stationSceneHTML(snap.level, snap.players[snap.hostId]?.station)}</div>
         <div id="host-hands"></div>
         <div id="host-actions"></div>
       </aside>` : `
@@ -1129,6 +1159,7 @@ function buildPlayerView(key, snap, g) {
         <div class="panel-title">Go to a station</div>
         <div id="p-stations" class="loc-grid"></div>
       </section>
+      <section id="p-scene">${stationSceneHTML(lv, me?.station)}</section>
       <section id="p-hands"></section>
       <section id="p-actions"></section>
     </div>`
@@ -1181,6 +1212,7 @@ function updatePlayerPlaying(snap, g) {
   patch($('#p-tickets'), ticketsHTML(snap))
   if (!p) {
     patch($('#p-stations'), '')
+    patch($('#p-scene'), '')
     patch($('#p-hands'), '')
     patch($('#p-passes'), '')
     patch($('#p-actions'), `<div class="panel action-panel"><p class="hint">Rejoining the kitchen… your spot will come back in a moment.</p></div>`)
@@ -1197,12 +1229,13 @@ function updatePlayerPlaying(snap, g) {
 
 function refreshChefParts(snap, prefix) {
   const myId = prefix === 'host' ? snap.hostId : (guest ? guest.id : '')
+  const p = snap.players[myId]
   const parts = controllerParts(snap, myId, prefix)
   patch($('#' + prefix + '-stations'), parts.stations)
+  patch($('#' + prefix + '-scene'), stationSceneHTML(snap.level, p?.station))
   patch($('#' + prefix + '-hands'), parts.hands)
   patch($('#' + prefix + '-actions'), parts.actions)
   if (prefix === 'p') {
-    const p = snap.players[myId]
     patch($('#p-passes'), p ? incomingPassesHTML(snap, p) : '')
   }
 }

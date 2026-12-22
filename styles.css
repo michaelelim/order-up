@@ -437,6 +437,24 @@ p { margin: 0; }
 .wash-info { display: flex; flex-direction: column; gap: 3px; font-size: .85rem; min-width: 0; }
 .wash-detail { font-size: .74rem; color: var(--muted); font-weight: 700; }
 
+/* station scene banner shown while a chef is at that area */
+.station-scene {
+  position: relative; margin: 0; width: 100%; aspect-ratio: 960 / 319; max-height: 158px;
+  border-radius: 16px; overflow: hidden; border: 1.5px solid rgba(44, 28, 18, .16);
+  background: #2c1c12; box-shadow: 0 6px 16px rgba(90, 52, 20, .16);
+}
+.station-scene img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.station-scene figcaption {
+  position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 1px;
+  padding: 26px 12px 8px; color: #fff; pointer-events: none;
+  background: linear-gradient(to top, rgba(18, 10, 4, .9), rgba(18, 10, 4, .42) 55%, rgba(18, 10, 4, 0));
+}
+.scene-kicker { font-size: .58rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: #ffe9b8; }
+.station-scene figcaption b { font-size: .9rem; font-weight: 800; line-height: 1.15; text-shadow: 0 1px 3px rgba(0, 0, 0, .55); }
+#p-scene { margin: 8px 2px; }
+#p-scene:empty, #host-scene:empty { display: none; }
+#host-scene .station-scene { max-height: 132px; }
+
 /* phone */
 body.in-game { background: var(--bg); }
 .screen.phone { max-width: 560px; padding: 10px 10px 28px; }
