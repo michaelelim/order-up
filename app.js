@@ -733,11 +733,6 @@ function minimapHTML(snap, myId, big = false) {
   }
   return `
   <div class="kitchen-map ${big ? 'big' : ''}" role="group" aria-label="Kitchen map: ${esc(summary || 'no chefs yet')}">
-    <div class="km-top">
-      <span class="km-door km-door-in">IN</span>
-      <span class="km-title">Island</span>
-      <span class="km-door km-door-out">OUT</span>
-    </div>
     <div class="km-floor">
       ${zoneButton('cleaning', 'km-cleaning', zoneLabels.cleaning)}
       ${zoneButton('service', 'km-service', zoneLabels.service)}
@@ -882,7 +877,7 @@ function buildHostPlayingShell(snap) {
             <div id="host-tickets" class="tickets board-tickets"></div>
           </section>
           <section class="board-block host-map-panel">
-            <div class="block-head"><span class="muted">tap to move</span></div>
+            <div class="block-head"><span class="muted">Tap to Move to a Section.</span></div>
             <div id="board-minimap" class="minimap">${minimapHTML(snap, snap.hostId, false)}</div>
           </section>
         </div>
@@ -897,7 +892,6 @@ function buildHostPlayingShell(snap) {
       <aside class="host-side panel">${sideInfoHTML(snap)}</aside>`}
     </div>
     <section class="board-block kitchen-block host-kitchen-bottom">
-      <div class="block-head"><span class="muted">tools and cooking slots</span></div>
       <div class="kitchen-meta ${hasCook ? '' : 'no-slots'}">
         <div id="board-tools" class="tools-box">${toolsHTML(snap)}</div>
         ${hasCook ? `<div id="board-slots" class="slot-cards">${boardSlotsHTML(snap)}</div>` : ''}
