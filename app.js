@@ -892,7 +892,6 @@ function buildHostPlayingShell(snap) {
       ${snap.hostPlays ? `
       <aside class="chef-card panel">
         <div class="chef-head"><span class="kicker">You are on shift too</span><b class="chef-name"><i class="dot" style="--c:${snap.players[snap.hostId]?.color || '#e4572e'}"></i>${esc(chefName)}</b></div>
-        <div id="host-stations" class="loc-grid"></div>
         <div id="host-scene">${stationSceneHTML(snap.level, snap.players[snap.hostId]?.station)}</div>
         <div id="host-hands"></div>
         <div id="host-actions"></div>
@@ -1220,10 +1219,6 @@ function buildPlayerView(key, snap, g) {
       </div>
       <section id="p-alerts" class="p-alerts">${readyAlertsHTML(snap)}</section>
       <section id="p-passes"></section>
-      <section class="loc-panel">
-        <div class="panel-title">Go to a station</div>
-        <div id="p-stations" class="loc-grid"></div>
-      </section>
       <section class="phone-stage">
         <div id="p-scene-bg" class="stage-bg">${stationSceneHTML(lv, me?.station, true)}</div>
         <div class="stage-shade" aria-hidden="true"></div>
@@ -1282,7 +1277,6 @@ function updatePlayerPlaying(snap, g) {
   patch($('#p-alerts'), readyAlertsHTML(snap))
   patch($('#p-tickets'), ticketsHTML(snap))
   if (!p) {
-    patch($('#p-stations'), '')
     patchScene($('#p-scene-bg'), null, null, true)
     patch($('#p-hands'), '')
     patch($('#p-passes'), '')
@@ -1302,7 +1296,6 @@ function refreshChefParts(snap, prefix) {
   const myId = prefix === 'host' ? snap.hostId : (guest ? guest.id : '')
   const p = snap.players[myId]
   const parts = controllerParts(snap, myId, prefix)
-  patch($('#' + prefix + '-stations'), parts.stations)
   patchScene($('#' + (prefix === 'p' ? 'p-scene-bg' : 'host-scene')), snap.level, p?.station, prefix === 'p')
   patch($('#' + prefix + '-hands'), parts.hands)
   patch($('#' + prefix + '-actions'), parts.actions)
