@@ -162,6 +162,15 @@ p { margin: 0; }
 .host-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 18px; align-items: start; }
 .host-grid.solo-host { grid-template-columns: minmax(0, 1fr) 320px; }
 .board { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.host-top { display: grid; grid-template-columns: minmax(0, 1fr) clamp(220px, 34vw, 360px); gap: 14px; align-items: start; }
+.host-top .orders-block { min-width: 0; }
+.host-map-panel { padding: 12px 12px 10px; min-width: 0; }
+.host-map-panel .block-head { margin-bottom: 4px; }
+.host-map-panel .minimap { margin-bottom: 0; }
+.host-map-panel .kitchen-map { max-width: none; }
+.host-map-panel .km-legend { font-size: .62rem; gap: 3px 7px; margin-top: 4px; }
+.host-map-panel .km-bench { font-size: .66rem; margin-top: 4px; }
+.host-top .tickets.board-tickets { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .board-block { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow); }
 .block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
 .board-tickets { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }

@@ -875,14 +875,19 @@ function buildHostPlayingShell(snap) {
     </header>
     <div class="host-grid ${snap.hostPlays ? 'with-chef' : 'solo-host'}">
       <main class="board">
-        <section class="board-block orders-block">
-          <div class="block-head"><h2>Waiting customers</h2><span class="muted" data-live="queue"></span></div>
-          <div id="host-tickets" class="tickets board-tickets"></div>
-        </section>
+        <div class="host-top">
+          <section class="board-block orders-block">
+            <div class="block-head"><h2>Waiting customers</h2><span class="muted" data-live="queue"></span></div>
+            <div id="host-tickets" class="tickets board-tickets"></div>
+          </section>
+          <section class="board-block host-map-panel">
+            <div class="block-head"><h2>Kitchen map</h2><span class="muted">tap to move</span></div>
+            <div id="board-minimap" class="minimap">${minimapHTML(snap, snap.hostId, false)}</div>
+          </section>
+        </div>
         <div id="host-alerts" class="host-alerts">${readyAlertsHTML(snap)}</div>
         <section class="board-block kitchen-block">
-          <div class="block-head"><h2>Kitchen floor</h2><span class="muted">live map · every chef, every station</span></div>
-          <div id="board-minimap" class="minimap">${minimapHTML(snap, snap.hostId, true)}</div>
+          <div class="block-head"><h2>Kitchen status</h2><span class="muted">tools and cooking slots</span></div>
           <div class="kitchen-meta ${hasCook ? '' : 'no-slots'}">
             <div id="board-tools" class="tools-box">${toolsHTML(snap)}</div>
             ${hasCook ? `<div id="board-slots" class="slot-cards">${boardSlotsHTML(snap)}</div>` : ''}
@@ -907,7 +912,7 @@ function updateHostPlaying(snap) {
   preloadScenes(lv, false)
   patch($('#host-tickets'), ticketsHTML(snap))
   patch($('#host-alerts'), readyAlertsHTML(snap))
-  patch($('#board-minimap'), minimapHTML(snap, snap.hostId, true))
+  patch($('#board-minimap'), minimapHTML(snap, snap.hostId, false))
   patch($('#board-tools'), toolsHTML(snap))
   if ($('#board-slots')) patch($('#board-slots'), boardSlotsHTML(snap))
   if (snap.hostPlays) refreshChefParts(snap, 'host')
