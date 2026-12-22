@@ -335,23 +335,41 @@ p { margin: 0; }
 .slot .btn { min-height: 40px; padding: 6px 10px; font-size: .8rem; border-radius: 11px; }
 
 /* host side / chef */
-.chef-card {
-  padding: 16px; display: flex; flex-direction: column; gap: 10px; position: sticky; top: 12px;
-  min-height: clamp(480px, 42vw, 600px); overflow: hidden; isolation: isolate;
+.chef-card { padding: 16px; display: flex; flex-direction: column; gap: 10px; position: sticky; top: 12px; }
+.chef-head { display: flex; flex-direction: column; gap: 2px; }
+#host-hands .hands { margin: 0; }
+.host-kitchen-bottom { margin-top: 16px; }
+
+/* full-screen station photo behind the host board */
+.screen.host { position: relative; z-index: 0; }
+.host-bg {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
   background: linear-gradient(160deg, #4a2d1a, #24140b 72%);
 }
-.chef-card > :not(#host-scene) { position: relative; z-index: 2; }
-.chef-card .chef-head {
-  display: flex; flex-direction: column; gap: 2px; align-self: flex-start;
-  padding: 7px 11px; border-radius: 14px; background: rgba(18, 10, 4, .58);
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+.host-bg:empty { display: none; }
+.host-bg::after {
+  content: ''; position: absolute; inset: 0; z-index: 1;
+  background: linear-gradient(to bottom, rgba(10, 5, 2, .34) 0%, rgba(10, 5, 2, .08) 30%, rgba(10, 5, 2, .12) 65%, rgba(10, 5, 2, .42) 100%);
 }
-.chef-card .chef-head .kicker { color: #ffe2a0; }
-.chef-card .chef-name { color: #fff; text-shadow: 0 1px 5px rgba(0, 0, 0, .6); }
-.chef-head { display: flex; flex-direction: column; gap: 2px; }
-#host-hands { margin-top: auto; }
-#host-hands .hands { margin: 0; }
-#host-actions .action-panel { box-shadow: 0 6px 22px rgba(0, 0, 0, .28); }
+.host-bg .station-scene {
+  position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  aspect-ratio: auto; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+.host-bg .station-scene img { width: 100%; height: 100%; object-fit: cover; object-position: center 52%; }
+.host-bg .station-scene figcaption { display: none; }
+.host-bg .station-scene.scene-entering { animation: sceneDissolveIn .52s ease-out both; }
+.host-bg .station-scene.scene-leaving { animation: sceneDissolveOut .52s ease-in both; }
+.screen.host > :not(.host-bg) { position: relative; z-index: 1; }
+.screen.host .board-block, .screen.host .chef-card, .screen.host .host-side {
+  background: rgba(255, 251, 244, .95);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+.screen.host .host-head {
+  background: rgba(255, 249, 238, .94);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  padding: 10px 12px; border-radius: 18px; border: 1px solid var(--line);
+  box-shadow: 0 4px 16px rgba(90, 52, 20, .1);
+}
 .chef-name { display: inline-flex; align-items: center; gap: 7px; font-size: 1.05rem; font-weight: 900; }
 .host-side h2 { margin: 4px 0 6px; font-size: 1.3rem; }
 .tip-list { margin: 12px 0; padding-left: 18px; color: #5d4738; font-size: .86rem; line-height: 1.5; display: flex; flex-direction: column; gap: 6px; }
@@ -479,17 +497,7 @@ p { margin: 0; }
 }
 .scene-kicker { font-size: .64rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #ffe2a0; }
 .station-scene figcaption b { font-size: 1.08rem; font-weight: 900; line-height: 1.15; text-shadow: 0 2px 5px rgba(0, 0, 0, .65); }
-#host-scene { position: absolute; inset: 0; z-index: 0; display: block; pointer-events: none; }
-#host-scene:empty { display: none; }
-#host-scene::after {
-  content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
-  background: linear-gradient(to bottom, rgba(10, 5, 2, .5) 0%, rgba(10, 5, 2, .04) 26%, rgba(10, 5, 2, .02) 54%, rgba(10, 5, 2, .55) 100%);
-}
-#host-scene .station-scene {
-  position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none;
-  aspect-ratio: auto; border: 0; border-radius: 0; background: transparent; box-shadow: none;
-}
-#host-scene .station-scene img { width: 100%; height: 100%; object-fit: cover; object-position: center 52%; }
+
 @keyframes sceneDissolveIn {
   from { opacity: 0; transform: scale(1.035); filter: saturate(.85) brightness(.86); }
   to { opacity: 1; transform: scale(1); filter: none; }
@@ -498,8 +506,6 @@ p { margin: 0; }
   from { opacity: 1; transform: scale(1); }
   to { opacity: 0; transform: scale(1.02); }
 }
-#host-scene .station-scene.scene-entering { animation: sceneDissolveIn .48s ease-out both; }
-#host-scene .station-scene.scene-leaving { animation: sceneDissolveOut .48s ease-in both; pointer-events: none; }
 
 /* phone: station photo fills a big bottom stage behind the hands and action cards */
 .phone-stage {
@@ -539,12 +545,6 @@ p { margin: 0; }
 }
 .phone-stage .hands { margin-bottom: 0; }
 .phone-stage .hands.pass-pending { background: rgba(255, 248, 230, .95); }
-#host-scene .station-scene figcaption {
-  top: 80px; bottom: auto; left: 20px; right: auto; align-items: flex-start; text-align: left; gap: 0;
-  padding: 0; background: none;
-}
-#host-scene .scene-kicker { font-size: .56rem; letter-spacing: .14em; color: #ffe8b0; }
-#host-scene .station-scene figcaption b { font-size: .92rem; text-shadow: 0 2px 8px rgba(0, 0, 0, .8); }
 
 /* phone */
 body.in-game { background: var(--bg); }
@@ -695,7 +695,7 @@ body.scan-open { overflow: hidden; }
   .join-panel { max-width: 520px; margin: 0 auto; width: 100%; }
   .how-row { grid-template-columns: repeat(2, 1fr); }
   .host-grid, .host-grid.with-chef, .host-grid.solo-host { grid-template-columns: 1fr; }
-  .chef-card { position: relative; top: auto; }
+  .chef-card { position: static; }
   .host-side { order: 2; }
 }
 @media (max-width: 620px) {

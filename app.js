@@ -855,6 +855,7 @@ function buildHostPlayingShell(snap) {
   const chefName = snap.players[snap.hostId]?.name || 'Host'
   return `
   <div class="screen host">
+    <div id="host-bg" class="host-bg" aria-hidden="true">${snap.hostPlays ? stationSceneHTML(lv, snap.players[snap.hostId]?.station, false) : ''}</div>
     <header class="host-head">
       <div class="brand">
         <span class="logo">🍳</span>
@@ -886,23 +887,22 @@ function buildHostPlayingShell(snap) {
           </section>
         </div>
         <div id="host-alerts" class="host-alerts">${readyAlertsHTML(snap)}</div>
-        <section class="board-block kitchen-block">
-          <div class="block-head"><h2>Kitchen status</h2><span class="muted">tools and cooking slots</span></div>
-          <div class="kitchen-meta ${hasCook ? '' : 'no-slots'}">
-            <div id="board-tools" class="tools-box">${toolsHTML(snap)}</div>
-            ${hasCook ? `<div id="board-slots" class="slot-cards">${boardSlotsHTML(snap)}</div>` : ''}
-          </div>
-        </section>
       </main>
       ${snap.hostPlays ? `
       <aside class="chef-card panel">
         <div class="chef-head"><span class="kicker">You are on shift too</span><b class="chef-name"><i class="dot" style="--c:${snap.players[snap.hostId]?.color || '#e4572e'}"></i>${esc(chefName)}</b></div>
-        <div id="host-scene">${stationSceneHTML(snap.level, snap.players[snap.hostId]?.station)}</div>
         <div id="host-hands"></div>
         <div id="host-actions"></div>
       </aside>` : `
       <aside class="host-side panel">${sideInfoHTML(snap)}</aside>`}
     </div>
+    <section class="board-block kitchen-block host-kitchen-bottom">
+      <div class="block-head"><h2>Kitchen status</h2><span class="muted">tools and cooking slots</span></div>
+      <div class="kitchen-meta ${hasCook ? '' : 'no-slots'}">
+        <div id="board-tools" class="tools-box">${toolsHTML(snap)}</div>
+        ${hasCook ? `<div id="board-slots" class="slot-cards">${boardSlotsHTML(snap)}</div>` : ''}
+      </div>
+    </section>
     <p class="host-foot">Host screen · keep this tab open and awake. Players join with code <b>${esc(snap.code)}</b>.</p>
   </div>`
 }
@@ -1301,7 +1301,7 @@ function refreshChefParts(snap, prefix) {
   const myId = prefix === 'host' ? snap.hostId : (guest ? guest.id : '')
   const p = snap.players[myId]
   const parts = controllerParts(snap, myId, prefix)
-  patchScene($('#' + (prefix === 'p' ? 'p-scene-bg' : 'host-scene')), snap.level, p?.station, prefix === 'p')
+  patchScene($('#' + (prefix === 'p' ? 'p-scene-bg' : 'host-bg')), snap.level, p?.station, prefix === 'p')
   patch($('#' + prefix + '-hands'), parts.hands)
   patch($('#' + prefix + '-actions'), parts.actions)
   if (prefix === 'p') {
