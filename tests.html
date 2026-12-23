@@ -17,7 +17,7 @@
 <script>window.addEventListener("error",e=>{document.getElementById("summary").textContent="ERR: "+e.message+" @"+e.lineno+":"+e.colno; var li=document.createElement("li"); li.textContent=(e.error&&e.error.stack)||e.message; document.getElementById("out").appendChild(li)})</script>
 <ul id="out"></ul>
 <script type="module">
-import * as G from './game.js?v=15'
+import * as G from './game.js?v=16'
 
 const out = []
 let failed = 0
@@ -202,6 +202,7 @@ function seat(st, pid, station) {
   const st = makePlaying(1, 1)
   eq(st.level.patienceSec, 90, 'toastie customers get 90 seconds of patience')
   eq(st.level.cashBase, 10, 'toastie orders pay $10 base')
+  eq(st.level.spawnGapMs, 4800, 'toastie customers arrive 4.8s apart')
   ok(st.orders.length >= 1, 'toastie customer spawned')
   eq(st.orders[0].patienceTotal, 90000, 'toastie order starts with 90s on its patience bar')
   eq(st.orders[0].patienceLeft, 90000, 'toastie patience is full when the order arrives')
@@ -226,6 +227,7 @@ function seat(st, pid, station) {
   ok(!thirdTop.ok, 'third topping rejected')
   ok(intent(st, me, { type: 'move', station: 'cook' }).ok, 'move cook')
   ok(intent(st, me, { type: 'place' }).ok, 'place pizza')
+  st.queue = []
   advance(st, 5100)
   eq(st.lastEvent?.type, 'ready', 'pizza oven emits a ready alert event')
   eq(st.lastEvent?.slot, 0, 'pizza ready alert names the slot')
@@ -287,6 +289,7 @@ function seat(st, pid, station) {
   eq(st1.level.tools.prep, 4, 'ice cream starts with 4 prep tools')
   eq(st1.level.tools.service, 5, 'ice cream starts with 5 plates')
   eq(st1.level.cashBase, 5, 'ice cream orders pay $5 base')
+  eq(st1.level.spawnGapMs, 5000, 'ice cream customers arrive 5s apart')
   const st3 = makePlaying(2, 1)
   eq(st3.level.patienceSec, 80, 'pizza patience 80s')
   eq(st3.level.quota, 8, 'pizza quota 8 customers')
@@ -299,6 +302,7 @@ function seat(st, pid, station) {
   eq(st3.level.tools.prep, 5, 'pizza starts with 5 prep tools')
   eq(st3.level.tools.service, 6, 'pizza starts with 6 plates')
   eq(st3.level.cashBase, 15, 'pizza orders pay $15 base')
+  eq(st3.level.spawnGapMs, 4500, 'pizza customers arrive 4.5s apart')
 }
 
 // ---------- failure conditions ----------
