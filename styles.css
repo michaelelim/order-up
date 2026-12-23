@@ -274,7 +274,7 @@ p { margin: 0; }
 .km-island-half .km-people { justify-content: center; }
 .mm-panel .km-island-half { padding: 0; gap: 0; }
 .mm-panel .km-island-half + .km-island-half { border-left-width: 1px; }
-.mm-panel .km-island-half .km-half-label b { font-size: .3rem; line-height: .95; }
+.mm-panel .km-island-half .km-half-label b { font-size: .42rem; line-height: .95; }
 .mm-panel .km-island-half .km-half-label small { display: none; }
 .mm-panel .km-island-half .km-people { position: absolute; right: 0; bottom: 0; }
 .mm-panel .km-island-half.occupied { box-shadow: inset 0 0 0 1px #e5a50a; }
@@ -593,14 +593,14 @@ body.in-game { background: var(--bg); }
 .p-head .timer-chip.urgent { background: var(--red); border-color: #a52a2a; color: #fff; }
 .link-btn { border: 0; background: none; color: var(--muted); font-weight: 800; font-size: .76rem; text-decoration: underline; padding: 8px 4px; cursor: pointer; min-height: 36px; }
 .panel-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin-bottom: 7px; }
-.phone-top { display: grid; grid-template-columns: minmax(0, 1fr) clamp(62px, 19vw, 78px); gap: 6px; align-items: start; margin-bottom: 8px; }
+.phone-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; align-items: start; margin-bottom: 8px; }
 .phone-top .mm-panel { align-self: start; width: 100%; }
 .phone-top .panel { padding: 10px 11px !important; margin-bottom: 0 !important; min-width: 0; }
 .phone-top .panel-title { font-size: .64rem; letter-spacing: .05em; margin-bottom: 5px; gap: 4px 6px; flex-wrap: wrap; }
 .phone-top .panel-title .muted { font-size: .6rem; letter-spacing: 0; }
 .phone-top .mm-panel { padding: 3px !important; border-radius: 10px; }
 .mm-panel .panel-title { display: none; }
-.mm-panel .kitchen-map { --km-pad-y: 1px; --km-pad-x: 1px; --km-fs: .24rem; }
+.mm-panel .kitchen-map { --km-pad-y: 1px; --km-pad-x: 1px; --km-fs: .44rem; }
 .mm-panel .km-top { display: none; }
 .mm-panel .km-floor { border-width: 1px; border-radius: 3px; }
 .mm-panel .km-zone { gap: 0; }
@@ -619,16 +619,16 @@ body.in-game { background: var(--bg); }
 .mm-panel .km-dots-h1, .mm-panel .km-dots-h2 { border-top-width: 1px; }
 .mm-panel .km-dots-v2 { border-left-width: 1px; }
 .mm-panel .km-chip { gap: 0; }
-.mm-panel .km-dot { width: 8px; height: 8px; font-size: .22rem; border-width: 1px; box-shadow: none; }
+.mm-panel .km-dot { width: 13px; height: 13px; font-size: .32rem; border-width: 1.5px; box-shadow: none; }
 .mm-panel .km-chip.mine .km-dot { box-shadow: 0 0 0 1px var(--ink); }
 .mm-panel .km-legend { display: none; }
-.mm-panel .km-bench { font-size: .38rem; gap: 1px; margin-top: 2px; }
+.mm-panel .km-bench { font-size: .5rem; gap: 2px; margin-top: 2px; }
 .mm-panel .km-bench-label { display: none; }
 .mm-panel .km-bench .km-chip b { display: none; }
 .tickets-panel { margin-bottom: 8px; padding-bottom: 10px !important; }
 .phone-top .tickets-panel { padding-bottom: 10px !important; }
 .phone-top .tickets-panel .tickets { margin: 0 -4px; padding: 0 4px 3px; gap: 6px; }
-.phone-top .tickets.strip .ticket { flex: 1 0 118px; min-width: 118px; max-width: 170px; padding: 6px 7px; border-radius: 11px; gap: 4px; box-shadow: 0 2px 0 var(--line); }
+.phone-top .tickets.strip .ticket { flex: 1 0 108px; min-width: 108px; max-width: 150px; padding: 6px 7px; border-radius: 11px; gap: 4px; box-shadow: 0 2px 0 var(--line); }
 .phone-top .tickets .ticket-top { gap: 3px; }
 .phone-top .tickets .customer { font-size: 1.1rem; }
 .phone-top .tickets .ticket-icons { font-size: .8rem; gap: 1px; }
