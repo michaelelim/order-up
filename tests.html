@@ -17,7 +17,7 @@
 <script>window.addEventListener("error",e=>{document.getElementById("summary").textContent="ERR: "+e.message+" @"+e.lineno+":"+e.colno; var li=document.createElement("li"); li.textContent=(e.error&&e.error.stack)||e.message; document.getElementById("out").appendChild(li)})</script>
 <ul id="out"></ul>
 <script type="module">
-import * as G from './game.js?v=13'
+import * as G from './game.js?v=14'
 
 const out = []
 let failed = 0
@@ -193,6 +193,7 @@ function seat(st, pid, station) {
   st.queue = []
   st.orders = [{ id: 555, recipeId: 'cheese-ham', recipe: st.level.recipes.find(r => r.id === 'cheese-ham'), customer: '🧑', patienceTotal: 40000, patienceLeft: 40000 }]
   ok(intent(st, me, { type: 'serve', orderId: 555 }).ok, 'serve matching toastie')
+  eq(st.cash, 16, 'toastie pays $10 + $6 tip')
   eq(st.phase, 'levelComplete', 'toastie level completes')
 }
 
@@ -200,6 +201,7 @@ function seat(st, pid, station) {
 {
   const st = makePlaying(1, 1)
   eq(st.level.patienceSec, 65, 'toastie customers get 65 seconds of patience')
+  eq(st.level.cashBase, 10, 'toastie orders pay $10 base')
   ok(st.orders.length >= 1, 'toastie customer spawned')
   eq(st.orders[0].patienceTotal, 65000, 'toastie order starts with 65s on its patience bar')
   eq(st.orders[0].patienceLeft, 65000, 'toastie patience is full when the order arrives')
@@ -230,16 +232,19 @@ function seat(st, pid, station) {
   ok(String(st.lastEvent?.itemName || '').includes('Pizza'), 'pizza ready alert carries the dish name')
   eq(st.lastEvent?.burnMs, 14000, 'pizza ready alert knows the burn window')
   ok(intent(st, me, { type: 'take', slot: 0 }).ok, 'take pizza')
-  ok(intent(st, me, { type: 'move', station: 'finish' }).ok, 'move finish')
-  ok(intent(st, me, { type: 'finish', addId: 'basil' }).ok, 'add basil')
-  const again = intent(st, me, { type: 'finish', addId: 'chilli' })
-  ok(!again.ok, 'second finish rejected')
-  ok(G.buildName(st.level, st.players[me].held).includes('Basil'), 'finish appears in name')
+  eq(st.level.stations.find(x => x.id === 'finish').name, 'Dipping Sauces', 'finish station is now Dipping Sauces')
+  eq(st.level.finishDefs.map(d => d.id).join(','), 'garlic,ranch,marinara', 'dipping sauces are garlic, ranch and marinara')
+  ok(intent(st, me, { type: 'move', station: 'finish' }).ok, 'move to dipping sauces')
+  ok(intent(st, me, { type: 'finish', addId: 'garlic' }).ok, 'add garlic sauce')
+  const again = intent(st, me, { type: 'finish', addId: 'ranch' })
+  ok(!again.ok, 'second dipping sauce rejected')
+  ok(G.buildName(st.level, st.players[me].held).includes('Garlic'), 'dipping sauce appears in name')
   // force a matching order of r3
   st.orders = [{ id: 999, recipeId: 'r3', recipe: st.level.recipes.find(r => r.id === 'r3'), customer: '🧑', patienceTotal: 40000, patienceLeft: 40000 }]
   st.queue = []
   ok(intent(st, me, { type: 'move', station: 'service' }).ok, 'move service')
-  ok(intent(st, me, { type: 'serve', orderId: 999 }).ok, 'serve finished pizza')
+  ok(intent(st, me, { type: 'serve', orderId: 999 }).ok, 'serve dipped pizza')
+  eq(st.cash, 21, 'pizza pays $15 + $6 tip')
   eq(st.phase, 'levelComplete', 'level completes after last order when queue empty')
   ok(st.results && st.results.stars, 'results has stars')
 }
@@ -281,6 +286,7 @@ function seat(st, pid, station) {
   eq(st1.level.washMs, 1400, 'ice cream wash 1.4s')
   eq(st1.level.tools.prep, 4, 'ice cream starts with 4 prep tools')
   eq(st1.level.tools.service, 5, 'ice cream starts with 5 plates')
+  eq(st1.level.cashBase, 5, 'ice cream orders pay $5 base')
   const st3 = makePlaying(2, 1)
   eq(st3.level.patienceSec, 60, 'pizza patience 60s')
   eq(st3.level.quota, 8, 'pizza quota 8 customers')
@@ -292,6 +298,7 @@ function seat(st, pid, station) {
   eq(st3.level.washMs, 1600, 'pizza wash 1.6s')
   eq(st3.level.tools.prep, 5, 'pizza starts with 5 prep tools')
   eq(st3.level.tools.service, 6, 'pizza starts with 6 plates')
+  eq(st3.level.cashBase, 15, 'pizza orders pay $15 base')
 }
 
 // ---------- failure conditions ----------
@@ -393,27 +400,27 @@ function seat(st, pid, station) {
   eq(G.tipFor(0.0), 0, 'last-moment service earns no tip')
 
   ok(serveAt(901, 90000).ok, 'quick vanilla served')
-  eq(st.cash, 14, 'quick order pays $8 + $6 tip')
+  eq(st.cash, 11, 'quick ice cream pays $5 + $6 tip')
   eq(st.lastEvent.cashTip, 6, 'served event carries $6 tip')
   eq(st.levelTips, 6, 'level tips track quick tip')
   ok(serveAt(902, 65000).ok, 'steady vanilla served')
-  eq(st.cash, 26, 'steady order pays $8 + $4 tip')
+  eq(st.cash, 20, 'steady ice cream pays $5 + $4 tip')
   ok(serveAt(903, 45000).ok, 'slow vanilla served')
-  eq(st.cash, 36, 'slow order pays $8 + $2 tip')
+  eq(st.cash, 27, 'slow ice cream pays $5 + $2 tip')
   ok(serveAt(904, 30000).ok, 'just-in-time vanilla served')
-  eq(st.cash, 45, 'just-in-time order pays $8 + $1 tip')
+  eq(st.cash, 33, 'just-in-time ice cream pays $5 + $1 tip')
   ok(serveAt(905, 20000).ok, 'near-end vanilla served')
-  eq(st.cash, 53, 'near-end order pays $8 with no tip')
+  eq(st.cash, 38, 'near-end ice cream pays $5 with no tip')
   eq(st.levelTips, 13, 'total tips for the level')
-  eq(st.levelCash, 53, 'total cash for the level')
+  eq(st.levelCash, 38, 'total cash for the level')
 
   st.queue = []
   st.orders = []
   G.tick(st, 100)
   eq(st.phase, 'levelComplete', 'cash test level completes')
-  eq(st.results.cashEarned, 53, 'summary records cash earned')
+  eq(st.results.cashEarned, 38, 'summary records cash earned')
   eq(st.results.tipsEarned, 13, 'summary records tips earned')
-  eq(st.results.cash, 53, 'summary records wallet')
+  eq(st.results.cash, 38, 'summary records wallet')
   const earnedScore = st.results.totalScore
   eq(st.totalScore, earnedScore, 'total score banked once')
   const retry = G.retryLevel(st)
@@ -422,7 +429,7 @@ function seat(st, pid, station) {
   eq(st.levelIndex, 0, 'retry keeps the same level')
   eq(st.totalScore, 0, 'retry from complete rolls back banked score')
   eq(st.history.length, 0, 'retry from complete removes the banked history row')
-  eq(st.cash, 53, 'retry keeps cash already earned')
+  eq(st.cash, 38, 'retry keeps cash already earned')
 }
 {
   const st = makePlaying(0, 1)

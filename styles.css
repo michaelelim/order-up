@@ -259,6 +259,27 @@ p { margin: 0; }
 .km-island.no-cook .km-island-label { border-radius: 14px; white-space: normal; max-width: 86%; }
 .km-island-label b { font-size: var(--km-fs); line-height: 1.12; font-weight: 800; }
 .km-island-label span { font-size: clamp(.47rem, .78vw, .66rem); line-height: 1.1; font-weight: 700; color: var(--muted); }
+.km-island.split { display: flex; grid-template-columns: none; grid-template-rows: none; }
+.km-island-half { flex: 1 1 50%; min-width: 0; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(2px, .4vw, 5px); padding: 3px; border: 0; background: transparent; font: inherit; color: inherit; cursor: pointer; overflow: hidden; }
+.km-island-half + .km-island-half { border-left: 2.5px solid var(--ink); }
+.km-island-half:disabled { cursor: default; }
+.km-island-half:not(:disabled):hover { filter: brightness(.97); }
+.km-island-half:not(:disabled):active { filter: brightness(.92); }
+.km-island-half:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 4; }
+.km-island-half.occupied { background: rgba(255, 224, 138, .46); box-shadow: inset 0 0 0 2px #e5a50a; }
+.km-island-half.occupied.mine { background: rgba(255, 209, 102, .6); box-shadow: inset 0 0 0 3px var(--accent); }
+.km-half-label { display: flex; flex-direction: column; align-items: center; gap: 1px; line-height: 1.1; font-weight: 800; font-size: var(--km-fs); text-align: center; }
+.km-half-label b { font-weight: 800; }
+.km-half-label small { font-size: clamp(.45rem, .72vw, .62rem); color: var(--muted); font-weight: 700; line-height: 1.15; }
+.km-island-half .km-people { justify-content: center; }
+.mm-panel .km-island-half { padding: 0; gap: 0; }
+.mm-panel .km-island-half + .km-island-half { border-left-width: 1px; }
+.mm-panel .km-island-half .km-half-label b { font-size: .3rem; line-height: .95; }
+.mm-panel .km-island-half .km-half-label small { display: none; }
+.mm-panel .km-island-half .km-people { position: absolute; right: 0; bottom: 0; }
+.mm-panel .km-island-half.occupied { box-shadow: inset 0 0 0 1px #e5a50a; }
+.mm-panel .km-island-half.occupied.mine { box-shadow: inset 0 0 0 1.5px var(--accent); }
+
 .km-chip { display: inline-flex; align-items: center; gap: clamp(3px, .45vw, 6px); min-width: 0; max-width: 100%; }
 .km-dot {
   width: clamp(20px, 2.15vw, 30px); height: clamp(20px, 2.15vw, 30px); border-radius: 50%;

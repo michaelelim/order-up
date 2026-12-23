@@ -79,7 +79,7 @@ function makeIceCreamLevel() {
   recipes.forEach(r => { r.noCook = true })
   return {
     id: 'ice-cream', name: 'Ice Cream Truck', icon: '🍦', tagline: 'Scoop, top, serve.',
-    noCook: true,
+    noCook: true, cashBase: 5,
     timeSec: 240, quota: 5, maxActive: 2, spawnGapMs: 3000, patienceSec: 90, maxWalkouts: 5,
     washMs: 1400,
     finishName: 'Finish', finishIcon: '🌿', finishVerb: 'Finish',
@@ -128,6 +128,7 @@ function makeToastieLevel() {
   const cookName = 'Press'
   return {
     id: 'toasties', name: 'Toastie Truck', icon: '🥪', tagline: 'Two fillings, one hot press, no time to sit.',
+    cashBase: 10,
     timeSec: 210, quota: 8, maxActive: 4, spawnGapMs: 3200, patienceSec: 65, maxWalkouts: 4,
     washMs: 2000, cookTimeMs: 4200, holdTimeMs: 10500,
     cookName, cookIcon: '♨️', cookVerb: 'Press', cookProgress: 'Pressing', cookedWord: 'Toasted',
@@ -169,8 +170,9 @@ function makePizzaLevel() {
     { id: 'pepper', name: 'Peppers', icon: '🫑', group: 'topping' }
   ]
   const finishDefs = [
-    { id: 'basil', name: 'Basil', icon: '🌿', group: 'finish' },
-    { id: 'chilli', name: 'Chilli flakes', icon: '🌶️', group: 'finish' }
+    { id: 'garlic', name: 'Garlic sauce', icon: '🧄', group: 'finish' },
+    { id: 'ranch', name: 'Ranch', icon: '🥛', group: 'finish' },
+    { id: 'marinara', name: 'Marinara', icon: '🍅', group: 'finish' }
   ]
   const allDefs = [...addDefs, ...finishDefs]
   const ic = id => byId(allDefs, id).icon
@@ -178,16 +180,16 @@ function makePizzaLevel() {
   const defs = [
     ['r1', 'tomato', 'mozzarella', ['pepperoni'], null],
     ['r2', 'tomato', 'mozzarella', ['mushroom'], null],
-    ['r3', 'tomato', 'mozzarella', ['pepperoni', 'mushroom'], 'basil'],
+    ['r3', 'tomato', 'mozzarella', ['pepperoni', 'mushroom'], 'garlic'],
     ['r4', 'tomato', 'mozzarella', ['olive', 'pepper'], null],
     ['r5', 'bbq', 'mozzarella', ['pepperoni', 'olive'], null],
-    ['r6', 'bbq', 'vegan', ['mushroom', 'pepper'], 'chilli'],
-    ['r7', 'tomato', 'vegan', ['olive'], 'basil'],
-    ['r8', 'tomato', 'mozzarella', [], 'basil'],
-    ['r9', 'bbq', 'mozzarella', ['pepper'], 'chilli'],
+    ['r6', 'bbq', 'vegan', ['mushroom', 'pepper'], 'marinara'],
+    ['r7', 'tomato', 'vegan', ['olive'], 'ranch'],
+    ['r8', 'tomato', 'mozzarella', [], 'garlic'],
+    ['r9', 'bbq', 'mozzarella', ['pepper'], 'marinara'],
     ['r10', 'tomato', 'mozzarella', ['mushroom', 'olive'], null],
     ['r11', 'bbq', 'vegan', [], null],
-    ['r12', 'tomato', 'mozzarella', ['pepper', 'pepperoni'], 'chilli']
+    ['r12', 'tomato', 'mozzarella', ['pepper', 'pepperoni'], 'ranch']
   ]
   const recipes = defs.map(([id, sauce, cheese, tops, finish]) => {
     const adds = [sauce, cheese, ...tops]
@@ -204,10 +206,11 @@ function makePizzaLevel() {
   const cookName = 'Oven'
   return {
     id: 'pizzeria', name: 'Pizza Night', icon: '🍕', tagline: 'Six stations. Twelve recipes. One tiny kitchen.',
+    cashBase: 15,
     timeSec: 300, quota: 8, maxActive: 3, spawnGapMs: 2800, patienceSec: 60, maxWalkouts: 4,
     washMs: 1600, cookTimeMs: 4200, holdTimeMs: 14000,
     cookName, cookIcon: '🔥', cookVerb: 'Bake', cookProgress: 'Baking', cookedWord: 'Baked',
-    finishName: 'Finish', finishIcon: '🌿', finishVerb: 'Finish',
+    finishName: 'Dipping Sauces', finishIcon: '🥣', finishVerb: 'Dip',
     baseDefs, addDefs, finishDefs,
     groupMax: { sauce: 1, cheese: 1, topping: 2, finish: 1 },
     groupMin: { sauce: 1, cheese: 1 },
@@ -217,7 +220,7 @@ function makePizzaLevel() {
       { id: 'storage', name: 'Storage', icon: '📦', cap: 1 },
       { id: 'prep', name: 'Prep', icon: '🔪', cap: 2 },
       { id: 'cook', name: cookName, icon: '🔥', cap: 2 },
-      { id: 'finish', name: 'Finish', icon: '🌿', cap: 1 },
+      { id: 'finish', name: 'Dipping Sauces', icon: '🥣', cap: 1 },
       { id: 'service', name: 'Service', icon: '🛎️', cap: 2 },
       { id: 'cleaning', name: 'Cleaning', icon: '🧽', cap: 1 }
     ],
@@ -227,9 +230,9 @@ function makePizzaLevel() {
     fixedQueue: [],
     warmup: ['r1', 'r2', 'r4', 'r5', 'r11'],
     tips: [
-      'New station: Finish. Some pizzas need a finishing touch after the Oven.',
-      'Sauce and cheese go on at Prep, then bake, then finish, then serve.',
-      'The Oven has two slots and the Finish station has one. Talk to each other!'
+      'Dipping Sauces: some pizzas get garlic, ranch or marinara after the Oven.',
+      'Sauce and cheese go on at Prep, then bake, then dip, then serve.',
+      'The Oven has two slots and Dipping Sauces has one. Talk to each other!'
     ]
   }
 }
@@ -794,7 +797,7 @@ export function applyIntent(state, playerId, msg, now = Date.now()) {
       const frac = Math.max(0, Math.min(1, order.patienceLeft / order.patienceTotal))
       const tip = Math.floor(10 * frac)
       const cashTip = tipFor(frac)
-      const cashPay = CASH_BASE + cashTip
+      const cashPay = (level.cashBase || CASH_BASE) + cashTip
       state.cash += cashPay
       state.levelCash += cashPay
       state.levelTips += cashTip
@@ -981,7 +984,7 @@ function publicLevel(level) {
     noCook: !!level.noCook,
     cookProgress: level.cookProgress, cookedWord: level.cookedWord, finishName: level.finishName, finishIcon: level.finishIcon,
     cookTimeMs: level.cookTimeMs, holdTimeMs: level.holdTimeMs, washMs: level.washMs,
-    quota: level.quota, timeSec: level.timeSec, maxWalkouts: level.maxWalkouts,
+    quota: level.quota, timeSec: level.timeSec, cashBase: level.cashBase || CASH_BASE, maxWalkouts: level.maxWalkouts,
     patienceSec: level.patienceSec, cookSlots: level.cookSlots,
     tips: level.tips
   }

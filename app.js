@@ -1,6 +1,6 @@
 import qrcode from './vendor/qrcode.mjs'
 import { openRoom, genCode, genId, roomUrl, parseJoinPayload } from './net.js?v=5'
-import * as G from './game.js?v=13'
+import * as G from './game.js?v=14'
 
 const app = document.getElementById('app')
 const toastEl = document.getElementById('toast')
@@ -539,7 +539,7 @@ function levelPickHTML(snap) {
       <span class="level-emoji">${lv.icon}</span>
       <span class="level-info">
         <b>Level ${i + 1} · ${esc(lv.name)}</b>
-        <small>${lv.quota} customers · ${fmtTime(lv.timeSec * 1000)} · ${lv.stations.length} stations</small>
+        <small>${lv.quota} customers · ${fmtTime(lv.timeSec * 1000)} · $${lv.cashBase}/order · ${lv.stations.length} stations</small>
       </span>
     </button>`).join('')
 }
@@ -730,15 +730,18 @@ function minimapHTML(snap, myId, big = false) {
   const zoneCls = list => (list.length ? ' occupied' : '') + (list.some(p => p.id === myId) ? ' mine' : '')
   const mapIds = new Set(['cleaning', 'storage', 'service', 'prep', 'cook', 'finish'])
   const bench = players.filter(p => !p.station || !mapIds.has(p.station) || !stationName(p.station))
-  const cells = new Array(6).fill(null)
-  const cookCells = [0, 2, 1, 3, 4, 5]
-  for (const p of at('cook')) { const i = cookCells.find(c => !cells[c]); if (i != null) cells[i] = p }
-  if (level.stations.some(s => s.id === 'finish')) {
-    for (const p of at('finish')) { const i = [5, 4, 3, 1, 0, 2].find(c => !cells[c]); if (i != null) cells[i] = p }
-  }
   const hasCook = level.stations.some(s => s.id === 'cook')
   const hasFin = level.stations.some(s => s.id === 'finish')
   const fin = (level.finishDefs && level.finishDefs.length) ? level.stations.find(s => s.id === 'finish') : null
+  const splitIsland = hasCook && !!fin
+  const cells = new Array(6).fill(null)
+  if (!splitIsland) {
+    const cookCells = [0, 2, 1, 3, 4, 5]
+    for (const p of at('cook')) { const i = cookCells.find(c => !cells[c]); if (i != null) cells[i] = p }
+    if (hasFin) {
+      for (const p of at('finish')) { const i = [5, 4, 3, 1, 0, 2].find(c => !cells[c]); if (i != null) cells[i] = p }
+    }
+  }
   const cookSub = `${level.cookIcon || '🍳'} ${esc(level.cookName || 'Cooking')}${fin ? ` · ${fin.icon} ${esc(fin.name)}` : ''}`
   const zoneLabels = big
     ? { cleaning: 'Cleaning<br>/ Washing', service: 'Service Area', storage: 'Storage / Receiving', prep: 'Food<br>Preparation' }
@@ -774,6 +777,17 @@ function minimapHTML(snap, myId, big = false) {
     const extra = able ? '' : (me?.station === target ? '' : ' (unavailable)')
     return `<button type="button" class="${cls}${able ? '' : ' map-inactive'}" data-act="move" data-station="${target}" ${able ? '' : 'disabled'} aria-label="${esc(name)}: go to station" title="${esc((able ? 'Go to ' : '') + name + extra)}"${me?.station === target ? ' aria-current="location"' : ''}>${inner}</button>`
   }
+  const halfButton = (id, extraCls, labelHTML) => {
+    const list = at(id)
+    const able = canGo(id)
+    const name = stationName(id)
+    const extra = able ? '' : (me?.station === id ? '' : ' (unavailable)')
+    const cls = `km-island-half ${extraCls}${list.length ? ' occupied' : ''}${list.some(p => p.id === myId) ? ' mine' : ''}`
+    return `<button type="button" class="${cls}${able ? '' : ' map-inactive'}" data-act="move" data-station="${id}" ${able ? '' : 'disabled'} aria-label="${esc(name)}: go to station" title="${esc((able ? 'Go to ' : '') + name + extra)}"${me?.station === id ? ' aria-current="location"' : ''}>
+      <span class="km-half-label">${labelHTML}</span>
+      <span class="km-people">${people(list)}</span>
+    </button>`
+  }
   return `
   <div class="kitchen-map ${big ? 'big' : ''}" role="group" aria-label="Kitchen map: ${esc(summary || 'no chefs yet')}">
     <div class="km-floor">
@@ -785,10 +799,17 @@ function minimapHTML(snap, myId, big = false) {
       <i class="km-dots km-dots-h1"></i>
       <i class="km-dots km-dots-v2"></i>
       <i class="km-dots km-dots-h2"></i>
+      ${splitIsland ? `
+      <div class="km-island split${at('cook').length || at('finish').length ? ' occupied' : ''}">
+        ${halfButton('cook', 'km-oven', `<b>${esc(level.cookName || 'Oven')}</b>${big ? '<small>🔥 Left side · bake here</small>' : ''}`)}
+        ${halfButton('finish', 'km-dips', big
+          ? `<b>${esc(level.finishName || 'Dipping Sauces')}</b><small>${(level.finishDefs || []).map(d => `${d.icon} ${esc(d.name)}`).join(' · ')}</small>`
+          : `<b>Dipping<br>Sauces</b>`)}
+      </div>` : `
       <div class="km-island ${hasCook ? '' : 'no-cook'}${cells.some(Boolean) ? ' occupied' : ''}">
         ${cells.map((p, i) => cellButton(p, i)).join('')}
         <div class="km-island-label"><b>${hasCook ? 'Meal Cooking' : 'No Cooking'}</b><span>${islandSub}</span></div>
-      </div>
+      </div>`}
     </div>
     ${bench.length ? `<div class="km-bench"><span class="km-bench-label">Bench</span>${people(bench)}</div>` : ''}
     ${legend}
@@ -831,7 +852,7 @@ function readyAlertsHTML(snap) {
         <span class="cook-alert-ico" aria-hidden="true">🔔</span>
         <span class="cook-alert-text">
           <b>${esc(s.item?.name || 'Dish')} is ready in the ${esc(lv.cookName)}!</b>
-          <small>Take it to ${lv.finishDefs?.length ? 'Finish or ' : ''}Service before it burns</small>
+          <small>Take it to ${lv.finishDefs?.length ? esc(lv.finishName) + ' or ' : ''}Service before it burns</small>
         </span>
         <span class="cook-alert-time" data-burn-left="${i}"></span>
       </div>`).join('')}
@@ -1597,7 +1618,7 @@ function prepHTML(snap, p) {
     return actionShell(`🥄 Prep`, `${toolRow}<p class="hint">Bring a base from Storage first — it is sitting on the shelf at the top left of the map.</p>`)
   }
   if (!lv.noCook && p.held.cooked) {
-    return actionShell(`🥄 Prep`, `${toolRow}<p class="hint">That is already ${esc(lv.cookedWord.toLowerCase())}. Take it to ${lv.finishDefs.length ? 'Finish or ' : ''}Service.</p>`)
+    return actionShell(`🥄 Prep`, `${toolRow}<p class="hint">That is already ${esc(lv.cookedWord.toLowerCase())}. Take it to ${lv.finishDefs.length ? esc(lv.finishName) + ' or ' : ''}Service.</p>`)
   }
   if (p.held.finish) {
     return actionShell(`🥄 Prep`, `${toolRow}<p class="hint">That one is finished — take it to Service.</p>`)
@@ -1700,7 +1721,7 @@ function finishHTML(snap, p) {
   const defs = lv.finishDefs || []
   if (!defs.length) return actionShell(`${lv.finishIcon} Finish`, `<p class="hint">Nothing to finish on this menu.</p>`)
   if (!p.held) {
-    return actionShell(`${lv.finishIcon} ${esc(lv.finishName)}`, `<p class="hint">Bring a ${esc(lv.cookedWord.toLowerCase())} dish from the ${esc(lv.cookName)} for a finishing touch. Not every order needs one.</p>`)
+    return actionShell(`${lv.finishIcon} ${esc(lv.finishName)}`, `<p class="hint">Bring a ${esc(lv.cookedWord.toLowerCase())} dish from the ${esc(lv.cookName)} for a dip. Not every order needs one.</p>`)
   }
   if (!p.held.cooked) {
     return actionShell(`${lv.finishIcon} ${esc(lv.finishName)}`, `<p class="hint">${esc(lv.cookVerb)} it in the ${esc(lv.cookName)} first.</p>`)
@@ -1714,7 +1735,7 @@ function finishHTML(snap, p) {
     </button>`).join('')
   return actionShell(`${lv.finishIcon} ${esc(lv.finishName)}`, `
     <p class="hint">Current dish: <b>${p.held.icons.join(' ')} ${esc(p.held.name)}</b></p>
-    <p class="hint">Only add a finishing touch if the order asks for it. Otherwise head straight to Service.</p>
+    <p class="hint">Only add a dip if the order asks for it. Otherwise head straight to Service.</p>
     <div class="btn-grid">${btns}</div>`)
 }
 
