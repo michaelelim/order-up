@@ -129,7 +129,7 @@ function makeToastieLevel() {
   return {
     id: 'toasties', name: 'Toastie Truck', icon: '🥪', tagline: 'Two fillings, one hot press, no time to sit.',
     cashBase: 10,
-    timeSec: 210, quota: 8, maxActive: 4, spawnGapMs: 3200, patienceSec: 65, maxWalkouts: 4,
+    timeSec: 210, quota: 8, maxActive: 4, spawnGapMs: 3200, patienceSec: 90, maxWalkouts: 4,
     washMs: 2000, cookTimeMs: 4200, holdTimeMs: 10500,
     cookName, cookIcon: '♨️', cookVerb: 'Press', cookProgress: 'Pressing', cookedWord: 'Toasted',
     finishName: 'Finish', finishIcon: '🌿', finishVerb: 'Finish',
@@ -207,7 +207,7 @@ function makePizzaLevel() {
   return {
     id: 'pizzeria', name: 'Pizza Night', icon: '🍕', tagline: 'Six stations. Twelve recipes. One tiny kitchen.',
     cashBase: 15,
-    timeSec: 300, quota: 8, maxActive: 3, spawnGapMs: 2800, patienceSec: 60, maxWalkouts: 4,
+    timeSec: 300, quota: 8, maxActive: 3, spawnGapMs: 2800, patienceSec: 80, maxWalkouts: 4,
     washMs: 1600, cookTimeMs: 4200, holdTimeMs: 14000,
     cookName, cookIcon: '🔥', cookVerb: 'Bake', cookProgress: 'Baking', cookedWord: 'Baked',
     finishName: 'Dipping Sauces', finishIcon: '🥣', finishVerb: 'Dip',

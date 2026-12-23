@@ -17,7 +17,7 @@
 <script>window.addEventListener("error",e=>{document.getElementById("summary").textContent="ERR: "+e.message+" @"+e.lineno+":"+e.colno; var li=document.createElement("li"); li.textContent=(e.error&&e.error.stack)||e.message; document.getElementById("out").appendChild(li)})</script>
 <ul id="out"></ul>
 <script type="module">
-import * as G from './game.js?v=14'
+import * as G from './game.js?v=15'
 
 const out = []
 let failed = 0
@@ -200,11 +200,11 @@ function seat(st, pid, station) {
 // ---------- level 2: more patience per customer ----------
 {
   const st = makePlaying(1, 1)
-  eq(st.level.patienceSec, 65, 'toastie customers get 65 seconds of patience')
+  eq(st.level.patienceSec, 90, 'toastie customers get 90 seconds of patience')
   eq(st.level.cashBase, 10, 'toastie orders pay $10 base')
   ok(st.orders.length >= 1, 'toastie customer spawned')
-  eq(st.orders[0].patienceTotal, 65000, 'toastie order starts with 65s on its patience bar')
-  eq(st.orders[0].patienceLeft, 65000, 'toastie patience is full when the order arrives')
+  eq(st.orders[0].patienceTotal, 90000, 'toastie order starts with 90s on its patience bar')
+  eq(st.orders[0].patienceLeft, 90000, 'toastie patience is full when the order arrives')
 }
 
 // ---------- level 3: six stations, finish, cooked matching ----------
@@ -288,7 +288,7 @@ function seat(st, pid, station) {
   eq(st1.level.tools.service, 5, 'ice cream starts with 5 plates')
   eq(st1.level.cashBase, 5, 'ice cream orders pay $5 base')
   const st3 = makePlaying(2, 1)
-  eq(st3.level.patienceSec, 60, 'pizza patience 60s')
+  eq(st3.level.patienceSec, 80, 'pizza patience 80s')
   eq(st3.level.quota, 8, 'pizza quota 8 customers')
   eq(st3.level.timeSec, 300, 'pizza clock 5 minutes')
   eq(st3.level.maxActive, 3, 'pizza at most 3 customers waiting')
