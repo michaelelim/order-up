@@ -17,7 +17,7 @@
 <script>window.addEventListener("error",e=>{document.getElementById("summary").textContent="ERR: "+e.message+" @"+e.lineno+":"+e.colno; var li=document.createElement("li"); li.textContent=(e.error&&e.error.stack)||e.message; document.getElementById("out").appendChild(li)})</script>
 <ul id="out"></ul>
 <script type="module">
-import * as G from './game.js?v=12'
+import * as G from './game.js?v=13'
 
 const out = []
 let failed = 0
@@ -365,6 +365,90 @@ function seat(st, pid, station) {
   eq(st.passes.length, 0, 'pass expires after TTL')
   eq(st.players[h].held.base, 'cone', 'sender keeps item after expiry')
   eq(G.makeSnapshot(st).passes.length, 0, 'expired pass gone from snapshot')
+}
+
+// ---------- cash, tips, retry on complete, shop ----------
+{
+  const st = makePlaying(0, 1)
+  const me = 'h1'
+  const vanilla = st.level.recipes.find(r => r.id === 'vanilla')
+  st.queue = ['vanilla']
+  st.orders = []
+  st.tools.prep.clean = 20
+  st.tools.service.clean = 20
+  const serveAt = (id, patienceLeft) => {
+    intent(st, me, { type: 'move', station: 'storage' })
+    intent(st, me, { type: 'takeBase', baseId: 'cone' })
+    intent(st, me, { type: 'move', station: 'prep' })
+    intent(st, me, { type: 'add', addId: 'vanilla' })
+    intent(st, me, { type: 'move', station: 'service' })
+    st.orders = [{ id, recipeId: 'vanilla', recipe: vanilla, customer: '🧑', patienceTotal: 100000, patienceLeft }]
+    return intent(st, me, { type: 'serve', orderId: id })
+  }
+  eq(G.tipFor(0.9), 6, 'quick service tip is $6')
+  eq(G.tipFor(0.65), 4, 'steady service tip is $4')
+  eq(G.tipFor(0.45), 2, 'slow service tip is $2')
+  eq(G.tipFor(0.3), 1, 'just in time tip is $1')
+  eq(G.tipFor(0.2), 0, 'near-end service earns no tip')
+  eq(G.tipFor(0.0), 0, 'last-moment service earns no tip')
+
+  ok(serveAt(901, 90000).ok, 'quick vanilla served')
+  eq(st.cash, 14, 'quick order pays $8 + $6 tip')
+  eq(st.lastEvent.cashTip, 6, 'served event carries $6 tip')
+  eq(st.levelTips, 6, 'level tips track quick tip')
+  ok(serveAt(902, 65000).ok, 'steady vanilla served')
+  eq(st.cash, 26, 'steady order pays $8 + $4 tip')
+  ok(serveAt(903, 45000).ok, 'slow vanilla served')
+  eq(st.cash, 36, 'slow order pays $8 + $2 tip')
+  ok(serveAt(904, 30000).ok, 'just-in-time vanilla served')
+  eq(st.cash, 45, 'just-in-time order pays $8 + $1 tip')
+  ok(serveAt(905, 20000).ok, 'near-end vanilla served')
+  eq(st.cash, 53, 'near-end order pays $8 with no tip')
+  eq(st.levelTips, 13, 'total tips for the level')
+  eq(st.levelCash, 53, 'total cash for the level')
+
+  st.queue = []
+  st.orders = []
+  G.tick(st, 100)
+  eq(st.phase, 'levelComplete', 'cash test level completes')
+  eq(st.results.cashEarned, 53, 'summary records cash earned')
+  eq(st.results.tipsEarned, 13, 'summary records tips earned')
+  eq(st.results.cash, 53, 'summary records wallet')
+  const earnedScore = st.results.totalScore
+  eq(st.totalScore, earnedScore, 'total score banked once')
+  const retry = G.retryLevel(st)
+  ok(retry.ok, 'retry works from levelComplete')
+  eq(st.phase, 'playing', 'retry from complete starts playing')
+  eq(st.levelIndex, 0, 'retry keeps the same level')
+  eq(st.totalScore, 0, 'retry from complete rolls back banked score')
+  eq(st.history.length, 0, 'retry from complete removes the banked history row')
+  eq(st.cash, 53, 'retry keeps cash already earned')
+}
+{
+  const st = makePlaying(0, 1)
+  const plant = G.SHOP_ITEMS.find(i => i.id === 'plant')
+  ok(plant && plant.price === 15, 'shop has the kitchen plant for $15')
+  ok(G.SHOP_ITEMS.length >= 5, 'shop has several trinkets')
+  ok(!G.buyItem(st, 'plant').ok, 'cannot shop while a level is running')
+  st.phase = 'lobby'
+  st.cash = 10
+  ok(!G.buyItem(st, 'plant').ok, 'cannot buy when short on cash')
+  eq(st.owned.length, 0, 'nothing owned after failed purchase')
+  st.cash = 40
+  ok(G.buyItem(st, 'plant', 'h1').ok, 'buy kitchen plant with enough cash')
+  eq(st.cash, 25, 'purchase deducts the price')
+  eq(st.owned.length, 1, 'purchase adds to owned shelf')
+  ok(st.owned.includes('plant'), 'owned shelf contains plant')
+  eq(st.lastEvent.type, 'bought', 'purchase emits bought event')
+  ok(!G.buyItem(st, 'plant').ok, 'cannot buy the same item twice')
+  ok(!G.buyItem(st, 'not-real').ok, 'unknown shop item rejected')
+  st.cash = 30
+  ok(intent(st, 'h1', { type: 'buy', itemId: 'duck' }).ok, 'buy intent works through applyIntent')
+  eq(st.cash, 10, 'intent purchase deducts cash')
+  const snap = G.makeSnapshot(st)
+  eq(snap.cash, 10, 'snapshot carries wallet cash')
+  ok(snap.owned.includes('plant') && snap.owned.includes('duck'), 'snapshot carries owned trinkets')
+  eq(snap.shopItems.length, G.SHOP_ITEMS.length, 'snapshot carries shop items')
 }
 
 // ---------- snapshot ----------

@@ -1,6 +1,6 @@
 import qrcode from './vendor/qrcode.mjs'
 import { openRoom, genCode, genId, roomUrl, parseJoinPayload } from './net.js?v=5'
-import * as G from './game.js?v=12'
+import * as G from './game.js?v=13'
 
 const app = document.getElementById('app')
 const toastEl = document.getElementById('toast')
@@ -106,6 +106,7 @@ function sfx(type) {
     case 'placed': beep(330, 0, 0.08, 'triangle'); break
     case 'taken': beep(520, 0, 0.07, 'triangle'); break
     case 'washStart': beep(300, 0, 0.1, 'triangle'); break
+    case 'bought': beep(784, 0, 0.08); beep(988, 0.09, 0.1); beep(1319, 0.19, 0.16); break
     case 'error': beep(220, 0, 0.12, 'square', 0.035); break
   }
 }
@@ -419,6 +420,7 @@ function hostCommand(cmd) {
   else if (cmd === 'retry-level') res = G.retryLevel(st)
   else if (cmd === 'play-again') res = G.playAgain(st)
   else if (cmd === 'host-lobby') res = G.backToLobby(st)
+  else if (cmd.act === 'buy') res = G.buyItem(st, cmd.itemId, host.id)
   if (!res.ok && res.error) { toast(res.error); sfx('error'); return }
   hostPushSnap(true)
   updateHost(true)
@@ -468,7 +470,8 @@ function updateHost(force) {
   const snap = G.makeSnapshot(host.state)
   if (snap.phase !== 'playing') closePassPicker()
   maybeSound(snap)
-  const key = 'host-' + snap.phase
+  let key = 'host-' + snap.phase
+  if (snap.phase !== 'playing') key += '|' + (snap.cash || 0) + ':' + (snap.owned || []).join(',')
   if (ui.viewKey !== key || force) {
     ui.viewKey = key
     app.innerHTML = buildHostView(snap)
@@ -484,6 +487,41 @@ function buildHostView(snap) {
   if (snap.phase === 'levelComplete') return buildHostResult(snap, 'levelComplete')
   if (snap.phase === 'failed') return buildHostResult(snap, 'failed')
   return buildHostFinished(snap)
+}
+
+function shelfHTML(snap, emptyText = '') {
+  const owned = (snap.owned || []).map(id => (G.SHOP_ITEMS || []).find(i => i.id === id)).filter(Boolean)
+  if (!owned.length) return emptyText ? `<div class="shelf empty"><span class="hint">${esc(emptyText)}</span></div>` : ''
+  return `<div class="shelf" title="Kitchen trinkets">${owned.map(i => `<span class="shelf-item" title="${esc(i.name)}">${i.icon}</span>`).join('')}</div>`
+}
+
+function shopHTML(snap) {
+  const cash = snap.cash || 0
+  const owned = new Set(snap.owned || [])
+  const items = snap.shopItems || G.SHOP_ITEMS || []
+  return `<section class="panel shop-panel">
+    <div class="shop-head">
+      <div><div class="kicker">Kitchen shop</div><h2>🛍️ Treats &amp; trinkets</h2></div>
+      <div class="wallet"><span>💵</span><b data-live="wallet">$${cash}</b></div>
+    </div>
+    <p class="hint">Spend your tips on fun decorations. They sit on the kitchen shelf and never change the rules.</p>
+    ${shelfHTML(snap, 'Nothing on the shelf yet — buy your first trinket!')}
+    <div class="shop-grid">
+      ${items.map(item => {
+        const has = owned.has(item.id)
+        const can = !has && cash >= item.price
+        return `<div class="shop-item${has ? ' owned' : ''}">
+          <span class="shop-icon" aria-hidden="true">${item.icon}</span>
+          <div class="shop-info"><b>${esc(item.name)}</b><small>${esc(item.blurb)}</small></div>
+          <button class="btn small ${has ? '' : 'primary'}" data-act="buy" data-item="${item.id}" ${can ? '' : 'disabled'}>${has ? 'Owned ✓' : `$${item.price}`}</button>
+        </div>`
+      }).join('')}
+    </div>
+  </section>`
+}
+
+function resultShellHTML(snap, cardHTML) {
+  return `<div class="result-shell">${cardHTML}${shopHTML(snap)}</div>`
 }
 
 function crewHTML(snap, compact = false) {
@@ -511,7 +549,11 @@ function buildHostLobby(snap) {
   <div class="screen lobby">
     <header class="topbar">
       <div class="brand"><span class="logo">🍳</span><div><b>Order Up!</b><span class="muted">host board</span></div></div>
-      <button class="btn small ghost" data-act="end-room">Close room</button>
+      <div class="topbar-right">
+        ${shelfHTML(snap)}
+        <span class="wallet"><span>💵</span><b data-live="wallet">$${snap.cash || 0}</b></span>
+        <button class="btn small ghost" data-act="end-room">Close room</button>
+      </div>
     </header>
     <div class="lobby-grid">
       <section class="panel join-panel">
@@ -547,6 +589,7 @@ function buildHostLobby(snap) {
       <div class="how-card"><b>3 · Wash up</b><span>When tools run out, someone walks to Cleaning and washes that station's tools.</span></div>
       <div class="how-card"><b>4 · Beat the clock</b><span>Serve every customer before their patience runs out. On cooked menus, burnt food clogs the cooking slots.</span></div>
     </section>
+    ${shopHTML(snap)}
   </div>`
 }
 
@@ -858,6 +901,7 @@ function buildHostPlayingShell(snap) {
       </div>
       <div class="hud">
         <div class="hud-chip timer-chip"><span class="hud-ico">⏱️</span><b data-live="timer">–</b></div>
+        <div class="hud-chip cash-chip"><span class="hud-ico">💵</span><b data-live="cash">$${snap.cash || 0}</b></div>
         <div class="hud-chip"><span class="hud-ico">⭐</span><b data-live="score">0</b></div>
         <div class="hud-chip"><span class="hud-ico">🛎️</span><b data-live="served">0</b><span>/</span><span data-live="quota">${lv.quota}</span></div>
         <div class="hud-chip"><span class="hud-ico">😠</span><b data-live="walkouts">0</b><span>/</span>${lv.maxWalkouts}</div>
@@ -929,44 +973,55 @@ function buildHostResult(snap, kind) {
   if (kind === 'levelComplete') {
     return `
     <div class="screen result-screen">
+      ${resultShellHTML(snap, `
       <div class="result-card panel">
         <div class="stars">${resultStars(r.stars || 1)}</div>
         <div class="kicker">Level ${snap.levelIndex + 1} cleared</div>
         <h1>Orders up! 🎉</h1>
         <p class="sub">${esc(lv?.name || '')}</p>
+        ${shelfHTML(snap)}
         <div class="stat-grid">
           <div><b>${r.served}/${r.quota}</b><span>orders served</span></div>
           <div><b>${r.walkouts}</b><span>walked out</span></div>
+          <div><b>+$${r.tipsEarned || 0}</b><span>tips earned</span></div>
+          <div><b>+$${r.cashEarned || 0}</b><span>cash earned</span></div>
           <div><b>+${r.servePoints}</b><span>serve points</span></div>
           <div><b>+${r.timeBonus}</b><span>time bonus</span></div>
           <div><b>${r.totalScore}</b><span>this level</span></div>
           <div><b>${snap.totalScore}</b><span>overall score</span></div>
+          <div><b>$${snap.cash || 0}</b><span>wallet</span></div>
         </div>
         <div class="result-actions">
           <button class="btn primary big" data-act="next-level">${last ? 'See final results 🏆' : 'Next level →'}</button>
+          <button class="btn ghost" data-act="retry-level">Retry level 🔁</button>
           <button class="btn ghost" data-act="host-lobby">Back to lobby</button>
         </div>
-      </div>
+      </div>`)}
     </div>`
   }
   return `
     <div class="screen result-screen">
+      ${resultShellHTML(snap, `
       <div class="result-card panel fail">
         <div class="stars fail-mark">💥</div>
         <div class="kicker">Level ${snap.levelIndex + 1} not cleared</div>
         <h1>Kitchen chaos!</h1>
         <p class="sub">${esc(r.text || G.FAIL_TEXT[r.reason] || 'The shift did not make it.')}</p>
+        ${shelfHTML(snap)}
         <div class="stat-grid">
           <div><b>${r.served}/${r.quota}</b><span>orders served</span></div>
           <div><b>${r.walkouts}</b><span>walked out</span></div>
-          <div><b>${r.wasted}</b><span>burnt & tossed</span></div>
+          <div><b>${r.wasted}</b><span>burnt &amp; tossed</span></div>
+          <div><b>+$${r.tipsEarned || 0}</b><span>tips earned</span></div>
+          <div><b>+$${r.cashEarned || 0}</b><span>cash earned</span></div>
           <div><b>${snap.totalScore}</b><span>overall score</span></div>
+          <div><b>$${snap.cash || 0}</b><span>wallet</span></div>
         </div>
         <div class="result-actions">
           <button class="btn primary big" data-act="retry-level">Try again 🔁</button>
           <button class="btn ghost" data-act="host-lobby">Back to lobby</button>
         </div>
-      </div>
+      </div>`)}
     </div>`
 }
 
@@ -980,18 +1035,21 @@ function buildHostFinished(snap) {
     </div>`).join('')
   return `
     <div class="screen result-screen">
+      ${resultShellHTML(snap, `
       <div class="result-card panel win">
         <div class="stars">🏆</div>
         <div class="kicker">All ${snap.levelCount} levels cleared</div>
         <h1>Service complete!</h1>
         <p class="sub">The whole menu served. The kitchen can finally breathe.</p>
+        ${shelfHTML(snap)}
         <div class="final-score"><b>${snap.totalScore}</b><span>total points</span></div>
+        <div class="wallet big-wallet"><span>💵</span><b>$${snap.cash || 0}</b><span>in the till</span></div>
         <div class="history">${rows}</div>
         <div class="result-actions">
           <button class="btn primary big" data-act="play-again">Play again from level 1</button>
           <button class="btn ghost" data-act="host-lobby">Back to lobby</button>
         </div>
-      </div>
+      </div>`)}
     </div>`
 }
 
@@ -1145,10 +1203,12 @@ function updatePlayer(force) {
   else if (!snap || !snap.players) key = g.gone ? 'player-gone' : 'player-connect'
   else if (g.gone && snap.phase === 'playing') key = 'player-gone'
   else key = 'player-' + snap.phase
+  let viewKey = key
+  if (snap && snap.players && key !== 'player-playing') viewKey += '|' + (snap.cash || 0) + ':' + (snap.owned || []).join(',')
   if (key !== 'player-playing') closePassPicker()
   if (snap && snap.players) maybeSound(snap)
-  if (ui.viewKey !== key || force) {
-    ui.viewKey = key
+  if (ui.viewKey !== viewKey || force) {
+    ui.viewKey = viewKey
     app.innerHTML = buildPlayerView(key, snap, g)
     if (key === 'player-playing') refreshChefParts(snap, 'p')
   }
@@ -1191,6 +1251,7 @@ function buildPlayerView(key, snap, g) {
         </div>
         <button class="btn ghost" data-act="leave-confirm">Leave room</button>
       </div>
+      ${shopHTML(snap)}
     </div>`
   }
   if (key === 'player-levelComplete' || key === 'player-failed' || key === 'player-finished') {
@@ -1203,6 +1264,7 @@ function buildPlayerView(key, snap, g) {
       <header class="p-head">
         <span class="who"><i class="dot" style="--c:${p.color}"></i><b>${esc(p.name)}</b></span>
         <span class="p-title">L${snap.levelIndex + 1} · ${esc(lv.name)}</span>
+        <span class="cash-chip"><span aria-hidden="true">💵</span><b data-live="cash">$${snap.cash || 0}</b></span>
         <span class="timer-chip" data-live="timer">–</span>
         <button class="link-btn" data-act="leave-confirm">Leave</button>
       </header>
@@ -1234,39 +1296,53 @@ function buildPlayerView(key, snap, g) {
 function buildPlayerResult(snap, key) {
   const r = snap.results || {}
   if (key === 'player-finished') {
-    return `<div class="screen phone center-screen"><div class="panel result-card win">
-      <div class="stars">🏆</div>
-      <div class="kicker">All levels cleared</div>
-      <h1>Service complete!</h1>
-      <div class="final-score"><b>${snap.totalScore}</b><span>total points</span></div>
-      <p class="hint">Waiting for the host to choose what's next…</p>
-    </div></div>`
+    return `<div class="screen phone center-screen result-phone">
+      ${resultShellHTML(snap, `<div class="panel result-card win">
+        <div class="stars">🏆</div>
+        <div class="kicker">All levels cleared</div>
+        <h1>Service complete!</h1>
+        ${shelfHTML(snap)}
+        <div class="final-score"><b>${snap.totalScore}</b><span>total points</span></div>
+        <div class="wallet big-wallet"><span>💵</span><b>$${snap.cash || 0}</b><span>in the till</span></div>
+        <p class="hint">Waiting for the host to choose what's next…</p>
+      </div>`)}
+    </div>`
   }
   if (key === 'player-levelComplete') {
-    return `<div class="screen phone center-screen"><div class="panel result-card">
-      <div class="stars">${resultStars(r.stars || 1)}</div>
-      <div class="kicker">Level ${snap.levelIndex + 1} cleared</div>
-      <h1>Orders up! 🎉</h1>
+    return `<div class="screen phone center-screen result-phone">
+      ${resultShellHTML(snap, `<div class="panel result-card">
+        <div class="stars">${resultStars(r.stars || 1)}</div>
+        <div class="kicker">Level ${snap.levelIndex + 1} cleared</div>
+        <h1>Orders up! 🎉</h1>
+        ${shelfHTML(snap)}
+        <div class="stat-grid">
+          <div><b>${r.served}/${r.quota}</b><span>served</span></div>
+          <div><b>${r.walkouts}</b><span>walked out</span></div>
+          <div><b>+$${r.tipsEarned || 0}</b><span>tips</span></div>
+          <div><b>+$${r.cashEarned || 0}</b><span>cash earned</span></div>
+          <div><b>${r.totalScore}</b><span>level score</span></div>
+          <div><b>$${snap.cash || 0}</b><span>wallet</span></div>
+        </div>
+        <p class="hint">Waiting for the host to retry or start the next level…</p>
+      </div>`)}
+    </div>`
+  }
+  return `<div class="screen phone center-screen result-phone">
+    ${resultShellHTML(snap, `<div class="panel result-card fail">
+      <div class="stars fail-mark">💥</div>
+      <div class="kicker">Level ${snap.levelIndex + 1} not cleared</div>
+      <h1>Kitchen chaos!</h1>
+      <p class="hint">${esc(r.text || G.FAIL_TEXT[r.reason] || 'The shift did not make it.')}</p>
+      ${shelfHTML(snap)}
       <div class="stat-grid">
         <div><b>${r.served}/${r.quota}</b><span>served</span></div>
         <div><b>${r.walkouts}</b><span>walked out</span></div>
-        <div><b>${r.totalScore}</b><span>level score</span></div>
-        <div><b>${snap.totalScore}</b><span>overall</span></div>
+        <div><b>+$${r.cashEarned || 0}</b><span>cash earned</span></div>
+        <div><b>$${snap.cash || 0}</b><span>wallet</span></div>
       </div>
-      <p class="hint">Waiting for the host to start the next level…</p>
-    </div></div>`
-  }
-  return `<div class="screen phone center-screen"><div class="panel result-card fail">
-    <div class="stars fail-mark">💥</div>
-    <div class="kicker">Level ${snap.levelIndex + 1} not cleared</div>
-    <h1>Kitchen chaos!</h1>
-    <p class="hint">${esc(r.text || G.FAIL_TEXT[r.reason] || 'The shift did not make it.')}</p>
-    <div class="stat-grid">
-      <div><b>${r.served}/${r.quota}</b><span>served</span></div>
-      <div><b>${r.walkouts}</b><span>walked out</span></div>
-    </div>
-    <p class="hint">Waiting for the host to retry or return to the lobby…</p>
-  </div></div>`
+      <p class="hint">Waiting for the host to retry or return to the lobby…</p>
+    </div>`)}
+  </div>`
 }
 
 function updatePlayerPlaying(snap, g) {
@@ -1722,6 +1798,8 @@ function updateLive(root, snap, myId) {
     el.classList.toggle('urgent', snap.timeLeft <= 20000)
   })
   const setTxt = (name, val) => root.querySelectorAll(`[data-live="${name}"]`).forEach(el => { if (el.textContent !== String(val)) el.textContent = String(val) })
+  setTxt('cash', `$${snap.cash || 0}`)
+  setTxt('wallet', `$${snap.cash || 0}`)
   setTxt('score', snap.levelScore)
   setTxt('served', snap.served)
   setTxt('quota', lv ? lv.quota : 0)
@@ -1808,6 +1886,11 @@ function maybeSound(snap) {
     toast(`${nameOf(ev.by)} declined the ${ev.itemName} pass.`)
   } else if (ev.type === 'passExpired' && ev.from === myId) {
     toast('Pass expired — nobody accepted in time.')
+  } else if (ev.type === 'bought') {
+    toast(`${ev.icon || '🛍️'} ${ev.name} is now on the kitchen shelf!`)
+  } else if (ev.type === 'served' && ev.by === myId) {
+    const tipTxt = ev.cashTip > 0 ? ` · +$${ev.cashTip} tip` : ' · no tip'
+    toast(`Order served · +$${ev.cashPay || G.CASH_BASE}${tipTxt}`)
   } else if (ev.type === 'ready') {
     const dish = ev.itemName || 'Food'
     const where = snap.level?.cookName ? ` in the ${snap.level.cookName}` : ''
@@ -1861,6 +1944,10 @@ function handleAction(act, el) {
     case 'retry-level': hostCommand('retry-level'); break
     case 'play-again': hostCommand('play-again'); break
     case 'host-lobby': hostCommand('host-lobby'); break
+    case 'buy':
+      if (mode === 'host') hostCommand({ act: 'buy', itemId: ds.item })
+      else if (mode === 'player') guestSend({ type: 'buy', itemId: ds.item })
+      break
     case 'end-room':
       if (window.confirm('Close the kitchen for everyone?')) endHost(true)
       break

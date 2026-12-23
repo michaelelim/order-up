@@ -8,6 +8,27 @@ export const COLORS = [
 ]
 const CUSTOMERS = ['🧑', '👩', '👨', '👵', '👴', '🧒', '👧', '🧕', '👱', '🧔', '👩‍🦰', '👨‍🦱']
 
+export const CASH_BASE = 8
+export const SHOP_ITEMS = [
+  { id: 'plant', name: 'Kitchen Plant', icon: '🪴', price: 15, blurb: 'A little green friend for the counter.' },
+  { id: 'duck', name: 'Rubber Duck', icon: '🦆', price: 20, blurb: 'Squeaks whenever the service bell rings.' },
+  { id: 'spatula', name: 'Golden Spatula', icon: '🥄', price: 30, blurb: 'Shiny and lucky, but only for show.' },
+  { id: 'jukebox', name: 'Diner Jukebox', icon: '📻', price: 35, blurb: 'Plays something jazzy for the waiting crowd.' },
+  { id: 'disco', name: 'Disco Ball', icon: '🪩', price: 45, blurb: 'Turns prep into a dance floor.' },
+  { id: 'cat', name: 'Lucky Cat', icon: '🐱', price: 50, blurb: 'Waves a paw for every happy customer.' },
+  { id: 'trophy', name: 'Golden Trophy', icon: '🏆', price: 75, blurb: 'Proof the kitchen can really cook.' }
+]
+
+// Tip drops as the customer's patience runs out: quick service earns the most, last-minute orders earn nothing.
+export function tipFor(frac) {
+  const f = Math.max(0, Math.min(1, Number(frac) || 0))
+  if (f >= 0.8) return 6
+  if (f >= 0.6) return 4
+  if (f >= 0.4) return 2
+  if (f >= 0.25) return 1
+  return 0
+}
+
 const DISCONNECT_MS = 15000
 const STALE_MS = 60000
 const PASS_TTL_MS = 20000
@@ -314,6 +335,7 @@ export function newState(hostId, code = '') {
     levelIndex: 0, selectedLevel: 0, level: null,
     players: {}, order: [],
     totalScore: 0, levelScore: 0,
+    cash: 0, levelCash: 0, levelTips: 0, owned: [],
     timeLeft: 0, orders: [], queue: [],
     ordersSpawned: 0, served: 0, walkouts: 0, wasted: 0,
     streak: 0, bestStreak: 0,
@@ -451,6 +473,8 @@ export function startLevel(state, index) {
   state.phase = 'playing'
   state.timeLeft = level.timeSec * 1000
   state.levelScore = 0
+  state.levelCash = 0
+  state.levelTips = 0
   state.served = 0
   state.walkouts = 0
   state.wasted = 0
@@ -502,6 +526,13 @@ export function nextLevel(state) {
 
 export function retryLevel(state) {
   if (state.phase !== 'failed' && state.phase !== 'levelComplete') return { ok: false, error: 'Nothing to retry.' }
+  if (state.phase === 'levelComplete') {
+    const last = state.history[state.history.length - 1]
+    if (last && last.levelIndex === state.levelIndex) {
+      state.history.pop()
+      state.totalScore = Math.max(0, state.totalScore - (last.score || 0))
+    }
+  }
   return startLevel(state, state.levelIndex)
 }
 
@@ -545,6 +576,18 @@ export function selectLevel(state, index) {
 
 function fail(state, error) { return { ok: false, error } }
 
+export function buyItem(state, itemId, by = '') {
+  if (state.phase === 'playing') return fail(state, 'Finish the shift before shopping.')
+  const item = SHOP_ITEMS.find(i => i.id === itemId)
+  if (!item) return fail(state, 'That item is not in the shop.')
+  if (state.owned.includes(item.id)) return fail(state, 'Already on your kitchen shelf!')
+  if (state.cash < item.price) return fail(state, `Not enough cash for ${item.name} yet.`)
+  state.cash -= item.price
+  state.owned.push(item.id)
+  emit(state, 'bought', { by, itemId: item.id, name: item.name, icon: item.icon })
+  return { ok: true, item }
+}
+
 export function applyIntent(state, playerId, msg, now = Date.now()) {
   if (!msg || typeof msg !== 'object') return fail(state, 'Unknown action.')
   const p = state.players[playerId]
@@ -553,6 +596,7 @@ export function applyIntent(state, playerId, msg, now = Date.now()) {
   if (!p) return fail(state, 'You are not seated yet. Rejoining…')
   p.lastSeen = now
   if (msg.type === 'leave') { removePlayer(state, playerId); return { ok: true } }
+  if (msg.type === 'buy') return buyItem(state, msg.itemId, playerId)
   if (msg.type === 'drop') {
     if (p.busy) return fail(state, 'Finish what you are doing first.')
     const waiting = (state.passes || []).find(x => x.from === playerId)
@@ -749,11 +793,16 @@ export function applyIntent(state, playerId, msg, now = Date.now()) {
       if (state.streak > state.bestStreak) state.bestStreak = state.streak
       const frac = Math.max(0, Math.min(1, order.patienceLeft / order.patienceTotal))
       const tip = Math.floor(10 * frac)
+      const cashTip = tipFor(frac)
+      const cashPay = CASH_BASE + cashTip
+      state.cash += cashPay
+      state.levelCash += cashPay
+      state.levelTips += cashTip
       const streakBonus = Math.min(state.streak - 1, 5) * 2
       const points = 10 + tip + streakBonus
       state.levelScore += points
       p.held = null
-      emit(state, 'served', { by: p.id, orderId: order.id, points, tip, streakBonus, recipeId: recipe.id, customer: order.customer })
+      emit(state, 'served', { by: p.id, orderId: order.id, points, tip, cashTip, cashPay, streakBonus, recipeId: recipe.id, customer: order.customer })
       if (state.queue.length === 0 && state.orders.length === 0) completeLevel(state)
       return { ok: true }
     }
@@ -806,6 +855,7 @@ function levelSummary(state) {
   return {
     ok: true, levelIndex: state.levelIndex, levelName: level.name,
     servePoints: state.levelScore, served: state.served, walkouts: state.walkouts,
+    cashEarned: state.levelCash, tipsEarned: state.levelTips, cash: state.cash,
     wasted: state.wasted, quota: level.quota, bestStreak: state.bestStreak,
     timeLeftMs: Math.max(0, Math.round(state.timeLeft)),
     stars: levelStars(state.walkouts)
@@ -821,6 +871,7 @@ function completeLevel(state) {
   state.history.push({
     levelIndex: state.levelIndex, name: level.name, icon: level.icon,
     score: summary.totalScore, servePoints: state.levelScore, timeBonus,
+    cashEarned: summary.cashEarned, tipsEarned: summary.tipsEarned,
     stars: summary.stars, served: summary.served, walkouts: summary.walkouts,
     quota: summary.quota
   })
@@ -976,6 +1027,8 @@ export function makeSnapshot(state) {
     level: publicLevel(level),
     players, order: [...state.order],
     totalScore: state.totalScore, levelScore: state.levelScore,
+    cash: state.cash, levelCash: state.levelCash, levelTips: state.levelTips,
+    owned: [...(state.owned || [])], shopItems: SHOP_ITEMS,
     timeLeft: Math.max(0, Math.round(state.timeLeft)),
     orders, passes, queueLen: state.queue.length, ordersSpawned: state.ordersSpawned,
     served: state.served, walkouts: state.walkouts, wasted: state.wasted,
