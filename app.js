@@ -59,10 +59,17 @@ function savePlayerRecord(code, name, id) {
 function clearPlayerRecord(code) {
   try { localStorage.removeItem(playerKey(code)) } catch (e) {}
 }
-
-/* ------------------------------------------------------------------ */
-/* sound                                                               */
-/* ------------------------------------------------------------------ */
+function loadVolume(key, fallback = 100) {
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw == null) return fallback
+    const v = Number(raw)
+    return Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : fallback
+  } catch (e) { return fallback }
+}
+function saveVolume(key, v) { try { localStorage.setItem(key, String(Math.max(0, Math.min(100, Math.round(v))))) } catch (e) {} }
+let musicSetting = loadVolume('orderup-music-volume', 100)
+let sfxSetting = loadVolume('orderup-sfx-volume', 100)
 
 /* ------------------------------------------------------------------ */
 /* sound                                                               */
@@ -131,10 +138,10 @@ function startMusic(key) {
   el.loop = true
   el.preload = 'auto'
   el.volume = 0
-  el._targetVol = tr.vol
+  el._targetVol = tr.vol * (musicSetting / 100)
   musicEl = el
   audioPlay(el, 0)
-  fadeAudio(el, tr.vol, 420)
+  fadeAudio(el, el._targetVol, 420)
 }
 
 function ensureMusic() {
@@ -143,8 +150,9 @@ function ensureMusic() {
   if (!tr) return
   if (musicKey !== desiredMusic || !musicEl) { startMusic(desiredMusic); return }
   if (musicEl.paused) {
-    audioPlay(musicEl, musicEl._targetVol ?? tr.vol)
-    if (musicEl.volume < 0.01) fadeAudio(musicEl, musicEl._targetVol ?? tr.vol, 350)
+    const target = musicEl._targetVol ?? tr.vol * (musicSetting / 100)
+    audioPlay(musicEl, target)
+    if (musicEl.volume < 0.01) fadeAudio(musicEl, target, 350)
   }
 }
 
@@ -174,6 +182,21 @@ function duckMusic(ms = 2400, factor = 0.35) {
   }, ms)
 }
 
+function setMusicLevel(v) {
+  musicSetting = Math.max(0, Math.min(100, Number(v) || 0))
+  saveVolume('orderup-music-volume', musicSetting)
+  const tr = MUSIC_TRACKS[desiredMusic] || MUSIC_TRACKS[musicKey]
+  if (musicEl && tr) {
+    musicEl._targetVol = tr.vol * (musicSetting / 100)
+    fadeAudio(musicEl, Math.max(0, musicEl._targetVol * musicDuckFactor), 120)
+  }
+}
+
+function setSfxLevel(v) {
+  sfxSetting = Math.max(0, Math.min(100, Number(v) || 0))
+  saveVolume('orderup-sfx-volume', sfxSetting)
+}
+
 function unlockAudio() {
   audioUnlocked = true
   ensureMusic()
@@ -186,7 +209,7 @@ function playSfx(name) {
   try {
     const el = new Audio(audioUrl('sfx', name))
     el.preload = 'auto'
-    audioPlay(el, vol)
+    audioPlay(el, vol * (sfxSetting / 100))
   } catch (e) {}
 }
 
@@ -196,7 +219,7 @@ function sfx(type) {
     try {
       const el = new Audio(audioUrl('music', 'jingle_victory'))
       el.preload = 'auto'
-      audioPlay(el, 0.6)
+      audioPlay(el, 0.6 * (musicSetting / 100))
     } catch (e) {}
     duckMusic(2600, 0.3)
     return
@@ -215,6 +238,101 @@ let host = null
 let guest = null
 let bootBroker = null
 const ui = { viewKey: '', lastEventSeq: -1, name: loadName() }
+
+
+/* ------------------------------------------------------------------ */
+/* pause menu                                                          */
+/* ------------------------------------------------------------------ */
+
+function pauseOpen() { return !!document.getElementById('pause-menu') }
+
+function pauseMenuHTML() {
+  const code = host ? host.code : guest ? guest.code : ''
+  if (!code) return ''
+  const broker = host ? host.broker : (guest && guest.broker != null ? guest.broker : 0)
+  const url = roomUrl(code, broker)
+  const isHost = mode === 'host'
+  return `
+    <div class="pause-card panel" role="document">
+      <div class="pause-head">
+        <div><div class="kicker">Kitchen menu</div><h2>⏸️ Paused</h2></div>
+        <button class="btn small" data-pause-close>Resume</button>
+      </div>
+      <div class="pause-qr-wrap">
+        <button type="button" class="pause-qr" data-pause-bigqr title="Tap to enlarge the QR code" aria-label="Enlarge QR code">${qrSvg(url, 6)}</button>
+        <div class="pause-code">
+          <span class="kicker">Join the kitchen</span>
+          <b>${esc(code)}</b>
+          <small>Scan with a phone camera, or tap the QR to enlarge it.</small>
+        </div>
+      </div>
+      <div class="pause-sliders">
+        <label class="pause-slider">
+          <span>🎵 Music</span>
+          <input type="range" id="pause-music" min="0" max="100" step="1" value="${Math.round(musicSetting)}" aria-label="Music volume">
+          <output data-music-val>${Math.round(musicSetting)}%</output>
+        </label>
+        <label class="pause-slider">
+          <span>🔊 Sounds</span>
+          <input type="range" id="pause-sfx" min="0" max="100" step="1" value="${Math.round(sfxSetting)}" aria-label="Sound effects volume">
+          <output data-sfx-val>${Math.round(sfxSetting)}%</output>
+        </label>
+      </div>
+      <div class="pause-actions">
+        <button class="btn danger" data-pause-end>${isHost ? 'End game' : 'Leave game'}</button>
+      </div>
+    </div>`
+}
+
+function closePauseMenu() {
+  const el = document.getElementById('pause-menu')
+  if (el) el.remove()
+  document.body.classList.remove('pause-open')
+  if (host) host.paused = false
+}
+
+function openPauseMenu() {
+  if (pauseOpen()) return
+  if (!host && !guest) return
+  const qr = document.getElementById('qr-full')
+  if (qr) { qr.remove(); document.body.classList.remove('qr-open') }
+  const el = document.createElement('div')
+  el.id = 'pause-menu'
+  el.setAttribute('role', 'dialog')
+  el.setAttribute('aria-modal', 'true')
+  el.setAttribute('aria-label', 'Paused')
+  el.innerHTML = `<div class="pause-backdrop" data-pause-close></div>${pauseMenuHTML()}`
+  document.body.appendChild(el)
+  document.body.classList.add('pause-open')
+  if (host && host.state.phase === 'playing') host.paused = true
+  const musicInput = el.querySelector('#pause-music')
+  const sfxInput = el.querySelector('#pause-sfx')
+  musicInput.addEventListener('input', () => {
+    const v = Number(musicInput.value)
+    setMusicLevel(v)
+    const out = el.querySelector('[data-music-val]')
+    if (out) out.textContent = Math.round(v) + '%'
+  })
+  sfxInput.addEventListener('input', () => {
+    const v = Number(sfxInput.value)
+    setSfxLevel(v)
+    const out = el.querySelector('[data-sfx-val]')
+    if (out) out.textContent = Math.round(v) + '%'
+    playSfx('uiTap')
+  })
+  el.addEventListener('click', e => {
+    if (e.target.closest('[data-pause-bigqr]')) { showQrFull(); return }
+    if (e.target.closest('[data-pause-close]')) { closePauseMenu(); return }
+    if (e.target.closest('[data-pause-end]')) {
+      const isHost = mode === 'host'
+      const msg = isHost ? 'End the game and close the kitchen for everyone?' : 'Leave the game and exit the kitchen?'
+      if (!window.confirm(msg)) return
+      closePauseMenu()
+      if (isHost) endHost(true)
+      else leaveRoom()
+    }
+  })
+}
 
 /* ------------------------------------------------------------------ */
 /* QR                                                                  */
@@ -244,7 +362,7 @@ function showQrFull() {
     <div class="qr-big">${qrSvg(url, 10)}</div>
     <div class="qr-join-code">${esc(code)}</div>
     <div class="qr-close">Tap anywhere to close</div>`
-  const onKey = e => { if (e.key === 'Escape') close() }
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close() } }
   function close() {
     el.remove()
     document.body.classList.remove('qr-open')
@@ -354,6 +472,7 @@ function closeScanner() {
 /* ------------------------------------------------------------------ */
 
 function renderHome(prefillCode = '', note = '') {
+  closePauseMenu()
   closePassPicker()
   mode = 'home'
   host = null
@@ -424,7 +543,7 @@ function createHostRoom() {
   host = {
     code, id, net, state: st, tickTimer: 0, lastTick: performance.now(),
     lastSnap: 0, broker: 0, qrBroker: -1, qrHtml: '', wakeLock: null,
-    disconnected: false, ending: false, lastLobbyKey: ''
+    disconnected: false, ending: false, lastLobbyKey: '', paused: false
   }
   mode = 'host'
   ui.lastEventSeq = -1
@@ -456,7 +575,7 @@ function hostLoop() {
   host.lastTick = now
   const st = host.state
   G.prunePresence(st, Date.now())
-  G.tick(st, dt)
+  if (!host.paused) G.tick(st, dt)
   // snapshots: every ~200ms while playing, heartbeat otherwise
   const t = Date.now()
   if (st.phase === 'playing') hostPushSnap(false)
@@ -490,6 +609,7 @@ function hostOnIntent(from, msg) {
     return
   }
   if (msg.type === 'ping') { G.touchPlayer(st, from); return }
+  if (host.paused) return
   const res = G.applyIntent(st, from, msg)
   if (!res.ok) host.net.sendEvent({ type: 'err', msg: res.error }, from)
   hostPushSnap(true)
@@ -497,7 +617,7 @@ function hostOnIntent(from, msg) {
 }
 
 function hostChefIntent(msg) {
-  if (!host) return
+  if (!host || host.paused) return
   const res = G.applyIntent(host.state, host.id, msg)
   if (!res.ok) { toast(res.error); sfx('error') }
   hostPushSnap(true)
@@ -1027,8 +1147,7 @@ function buildHostPlayingShell(snap) {
       </div>
       <div class="host-room">
         <span class="room-pill">Room <b>${esc(snap.code)}</b></span>
-        <button class="btn small ghost" data-act="show-qr">QR</button>
-        <button class="btn small ghost" data-act="end-room">End</button>
+        <button class="btn small pause-open-btn" data-act="pause">⏸ Pause</button>
       </div>
     </header>
     <div class="host-grid ${snap.hostPlays ? 'with-chef' : 'solo-host'}">
@@ -1385,7 +1504,7 @@ function buildPlayerView(key, snap, g) {
         <span class="p-title">L${snap.levelIndex + 1} · ${esc(lv.name)}</span>
         <span class="cash-chip"><span aria-hidden="true">💵</span><b data-live="cash">$${snap.cash || 0}</b></span>
         <span class="timer-chip" data-live="timer">–</span>
-        <button class="link-btn" data-act="leave-confirm">Leave</button>
+        <button class="btn small pause-open-btn" data-act="pause">⏸ Pause</button>
       </header>
       <div class="phone-top">
         <section class="panel tickets-panel">
@@ -2053,6 +2172,7 @@ function handleAction(act, el) {
       } else window.prompt('Copy this invite link:', url)
       break
     }
+    case 'pause': openPauseMenu(); break
     case 'show-qr': showQrFull(); break
     case 'pass-open': openPassPicker(); break
     case 'toggle-host-plays': hostCommand('toggle-host-plays'); break
@@ -2133,7 +2253,10 @@ window.addEventListener('beforeunload', () => {
 })
 
 window.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { const q = document.getElementById('qr-full'); if (q) q.remove() }
+  if (e.key !== 'Escape') return
+  const q = document.getElementById('qr-full')
+  if (q) { q.remove(); document.body.classList.remove('qr-open'); return }
+  if (pauseOpen()) closePauseMenu()
 })
 
 /* ------------------------------------------------------------------ */
