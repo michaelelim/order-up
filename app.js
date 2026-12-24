@@ -1516,8 +1516,7 @@ function handsHTML(snap, p) {
       <div class="hands busy">
         <div class="hands-main">
           <span class="hands-label">Working…</span>
-          <div class="busy-line"><span class="busy-text">${esc(p.busy.label)}…</span><b data-busy-time="${p.id}"></b></div>
-          <div class="bar"><i class="bar-fill" data-busy-fill="${p.id}"></i></div>
+          <div class="busy-line"><span class="busy-text">${esc(p.busy.label)}…</span></div>
         </div>
       </div>`
   }
