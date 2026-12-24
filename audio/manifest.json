@@ -1,0 +1,347 @@
+{
+  "pack": "Order Up! audio pack",
+  "version": "1.0",
+  "description": "Original music and sound effects composed and synthesized for the Order Up! co-op cooking game. No third-party samples, no attribution required.",
+  "sample_rate_hz": 32000,
+  "channels": 2,
+  "formats": {
+    "ogg": "Ogg Vorbis q4, recommended (gapless loop decode)",
+    "mp3": "MP3 96 kbps, fallback for browsers without Ogg Vorbis"
+  },
+  "volume_note": "Suggested volume is a linear gain (0 to 1) for a Web Audio GainNode when the element/bus is at full scale. Music and SFX were mastered to similar peaks (about -1 dBFS), so these values already give a sensible music-under-sfx balance. Tune to taste.",
+  "music": [
+    {
+      "file": "music_lobby",
+      "title": "Come On In",
+      "use": "Lobby / home screen loop",
+      "bpm": 100,
+      "bars": 12,
+      "meter": "4/4",
+      "key": "F major",
+      "loop": true,
+      "volume": 0.38,
+      "style": "Warm bossa-lite: electric piano, marimba and glockenspiel melody, round bass, soft shaker and rim clicks.",
+      "notes": "Seamless loop; reverb tail is folded back into the start.",
+      "files": {
+        "ogg": "music/music_lobby.ogg",
+        "mp3": "music/music_lobby.mp3"
+      },
+      "duration_s": 28.8,
+      "lufs_integrated": -16.1
+    },
+    {
+      "file": "music_level1_ice_cream",
+      "title": "Sprinkles",
+      "use": "Level 1 Ice Cream Truck loop",
+      "bpm": 116,
+      "bars": 16,
+      "meter": "4/4",
+      "key": "G major",
+      "loop": true,
+      "volume": 0.38,
+      "style": "Bright, light and playful: glockenspiel and marimba lead, ukulele offbeat strums, bouncy bass, claps and shaker.",
+      "notes": "Seamless loop, 33.1 s.",
+      "files": {
+        "ogg": "music/music_level1_ice_cream.ogg",
+        "mp3": "music/music_level1_ice_cream.mp3"
+      },
+      "duration_s": 33.1,
+      "lufs_integrated": -15.8
+    },
+    {
+      "file": "music_level2_toastie",
+      "title": "Butter Side Up",
+      "use": "Level 2 Toastie Truck loop",
+      "bpm": 104,
+      "bars": 16,
+      "meter": "4/4 swing",
+      "key": "C major",
+      "loop": true,
+      "volume": 0.36,
+      "style": "Cosy, bouncy diner swing: swung ride and brushes, walking bass, electric piano comping, warm horn lead.",
+      "notes": "Seamless loop, 36.9 s; offbeat eighths are swung.",
+      "files": {
+        "ogg": "music/music_level2_toastie.ogg",
+        "mp3": "music/music_level2_toastie.mp3"
+      },
+      "duration_s": 36.92,
+      "lufs_integrated": -14.7
+    },
+    {
+      "file": "music_level3_pizza",
+      "title": "Nonna's Kitchen",
+      "use": "Level 3 Pizza Night loop",
+      "bpm": 360,
+      "bars": 32,
+      "meter": "6/8 (tarantella)",
+      "key": "A minor",
+      "loop": true,
+      "volume": 0.36,
+      "style": "Lively Italian-inspired kitchen tarantella: accordion lead, mandolin/glock doubles, pizzicato bass, tambourine and castanets.",
+      "notes": "Seamless loop, 32.0 s (360 eighth notes per minute, 1.0 s per bar).",
+      "files": {
+        "ogg": "music/music_level3_pizza.ogg",
+        "mp3": "music/music_level3_pizza.mp3"
+      },
+      "duration_s": 32.0,
+      "lufs_integrated": -14.6
+    },
+    {
+      "file": "jingle_victory",
+      "title": "Order Up!",
+      "use": "Victory jingle (level complete / all levels finished)",
+      "loop": false,
+      "volume": 0.6,
+      "style": "Short rising fanfare: bell arpeggio, brass stabs F - G - G7, big C major finish with crash, bells and timpani-style thump.",
+      "notes": "One-shot, about 4.2 s including reverb tail; music itself finishes around 2.7 s.",
+      "files": {
+        "ogg": "music/jingle_victory.ogg",
+        "mp3": "music/jingle_victory.mp3"
+      },
+      "duration_s": 4.2,
+      "lufs_integrated": -13.2
+    }
+  ],
+  "sfx": [
+    {
+      "event": "newOrder",
+      "purpose": "New customer order arrives",
+      "files": {
+        "ogg": "sfx/newOrder.ogg",
+        "mp3": "sfx/newOrder.mp3"
+      },
+      "loop": false,
+      "volume": 0.8,
+      "duration_s": 0.92,
+      "sound": "Rising two-note bell (A5 to D6) with a soft marimba underlay. Friendly door-chime feel."
+    },
+    {
+      "event": "served",
+      "purpose": "Dish served to a customer",
+      "files": {
+        "ogg": "sfx/served.ogg",
+        "mp3": "sfx/served.mp3"
+      },
+      "loop": false,
+      "volume": 0.8,
+      "duration_s": 1.2,
+      "sound": "Ascending glockenspiel arpeggio (C6 E6 G6 C7) with coin shimmer. Brighter and longer than newOrder."
+    },
+    {
+      "event": "walkout",
+      "purpose": "Customer walks out / leaves angry",
+      "files": {
+        "ogg": "sfx/walkout.ogg",
+        "mp3": "sfx/walkout.mp3"
+      },
+      "loop": false,
+      "volume": 0.7,
+      "duration_s": 1.4,
+      "sound": "Sad descending trombone-style three-note \"wah wah waaah\" (G4 E4 C4) with a low thud."
+    },
+    {
+      "event": "burn",
+      "purpose": "Food burned in press or oven",
+      "files": {
+        "ogg": "sfx/burn.ogg",
+        "mp3": "sfx/burn.mp3"
+      },
+      "loop": false,
+      "volume": 0.75,
+      "duration_s": 0.92,
+      "sound": "Crackling sizzle plus a falling \"bwoomf\" tone and low thump."
+    },
+    {
+      "event": "ready",
+      "purpose": "Food ready alert from press/oven (countdown starts)",
+      "files": {
+        "ogg": "sfx/ready.ogg",
+        "mp3": "sfx/ready.mp3"
+      },
+      "loop": false,
+      "volume": 0.8,
+      "duration_s": 1.4,
+      "sound": "Three bright repeated bell dings on E6 with a major-third sparkle on the last one. Clearly different from newOrder."
+    },
+    {
+      "event": "levelStart",
+      "purpose": "Level starts / count-in",
+      "files": {
+        "ogg": "sfx/levelStart.ogg",
+        "mp3": "sfx/levelStart.mp3"
+      },
+      "loop": false,
+      "volume": 0.75,
+      "duration_s": 1.45,
+      "sound": "Quick rising \"ba-da-BING\" (G4, C5, then C major chord with bells and a soft crash)."
+    },
+    {
+      "event": "failed",
+      "purpose": "Level failed (walkouts / timer)",
+      "files": {
+        "ogg": "sfx/failed.ogg",
+        "mp3": "sfx/failed.mp3"
+      },
+      "loop": false,
+      "volume": 0.7,
+      "duration_s": 2.2,
+      "sound": "Slow descending brass and piano line (G4 Eb4 C4 G3) landing on a low bass note and thump."
+    },
+    {
+      "event": "washed",
+      "purpose": "Dirty tools finished washing",
+      "files": {
+        "ogg": "sfx/washed.ogg",
+        "mp3": "sfx/washed.mp3"
+      },
+      "loop": false,
+      "volume": 0.65,
+      "duration_s": 1.3,
+      "sound": "Water splash and bubbles ending in a clean three-note sparkle (G6 C7 E7)."
+    },
+    {
+      "event": "washStart",
+      "purpose": "Player starts washing tools",
+      "files": {
+        "ogg": "sfx/washStart.ogg",
+        "mp3": "sfx/washStart.mp3"
+      },
+      "loop": false,
+      "volume": 0.55,
+      "duration_s": 0.8,
+      "sound": "Soft running-water \"fsssh\" swell with a few bubbles. Designed to sit under the 1.4 to 2 s wash action."
+    },
+    {
+      "event": "passSent",
+      "purpose": "Pass offer sent to a teammate",
+      "files": {
+        "ogg": "sfx/passSent.ogg",
+        "mp3": "sfx/passSent.mp3"
+      },
+      "loop": false,
+      "volume": 0.6,
+      "duration_s": 0.62,
+      "sound": "Upward whoosh with a rising \"whoo-pip\" blip."
+    },
+    {
+      "event": "passAccepted",
+      "purpose": "Teammate accepts a pass",
+      "files": {
+        "ogg": "sfx/passAccepted.ogg",
+        "mp3": "sfx/passAccepted.mp3"
+      },
+      "loop": false,
+      "volume": 0.7,
+      "duration_s": 0.6,
+      "sound": "Two quick bright plucks rising a major third (C6 to E6). Positive \"yes\"."
+    },
+    {
+      "event": "passDeclined",
+      "purpose": "Teammate declines a pass",
+      "files": {
+        "ogg": "sfx/passDeclined.ogg",
+        "mp3": "sfx/passDeclined.mp3"
+      },
+      "loop": false,
+      "volume": 0.65,
+      "duration_s": 0.54,
+      "sound": "Two short muted low notes falling (E4 to C4) with a slight downward bend. Soft \"no\"."
+    },
+    {
+      "event": "passExpired",
+      "purpose": "Pass offer timed out after 20 s",
+      "files": {
+        "ogg": "sfx/passExpired.ogg",
+        "mp3": "sfx/passExpired.mp3"
+      },
+      "loop": false,
+      "volume": 0.55,
+      "duration_s": 0.8,
+      "sound": "Gentle descending two-note sigh (G5 to D5) with a faint airy whoosh."
+    },
+    {
+      "event": "placed",
+      "purpose": "Food placed into press/oven",
+      "files": {
+        "ogg": "sfx/placed.ogg",
+        "mp3": "sfx/placed.mp3"
+      },
+      "loop": false,
+      "volume": 0.75,
+      "duration_s": 0.41,
+      "sound": "Soft low thunk with a short ceramic \"tok\"."
+    },
+    {
+      "event": "taken",
+      "purpose": "Food taken out of press/oven",
+      "files": {
+        "ogg": "sfx/taken.ogg",
+        "mp3": "sfx/taken.mp3"
+      },
+      "loop": false,
+      "volume": 0.7,
+      "duration_s": 0.41,
+      "sound": "Quick upward \"thwip\" chirp, tiny puff of air and a marimba pop."
+    },
+    {
+      "event": "bought",
+      "purpose": "Shop purchase / upgrade bought",
+      "files": {
+        "ogg": "sfx/bought.ogg",
+        "mp3": "sfx/bought.mp3"
+      },
+      "loop": false,
+      "volume": 0.7,
+      "duration_s": 1.2,
+      "sound": "Register clack and drawer thump, a bright two-note bell (C6 G6) and a few coin clinks."
+    },
+    {
+      "event": "error",
+      "purpose": "Invalid action / error toast",
+      "files": {
+        "ogg": "sfx/error.ogg",
+        "mp3": "sfx/error.mp3"
+      },
+      "loop": false,
+      "volume": 0.6,
+      "duration_s": 0.47,
+      "sound": "Two short muted low buzzes (F3) with a tiny thud. Unmistakably a \"nope\"."
+    },
+    {
+      "event": "uiTap",
+      "purpose": "Generic light UI tap / button press",
+      "files": {
+        "ogg": "sfx/uiTap.ogg",
+        "mp3": "sfx/uiTap.mp3"
+      },
+      "loop": false,
+      "volume": 0.5,
+      "duration_s": 0.19,
+      "sound": "Very short soft wooden/glassy tick."
+    },
+    {
+      "event": "pickup",
+      "purpose": "Taking a cone, dough, bread or other item from storage (light pickup)",
+      "files": {
+        "ogg": "sfx/pickup.ogg",
+        "mp3": "sfx/pickup.mp3"
+      },
+      "loop": false,
+      "volume": 0.6,
+      "duration_s": 0.37,
+      "sound": "Two-note marimba and glock pop rising E5 to A5."
+    },
+    {
+      "event": "topping",
+      "purpose": "Adding a flavour or topping at Prep / Finish",
+      "files": {
+        "ogg": "sfx/topping.ogg",
+        "mp3": "sfx/topping.mp3"
+      },
+      "loop": false,
+      "volume": 0.55,
+      "duration_s": 0.54,
+      "sound": "Three tiny rising sparkle blips (C7 E7 G7) with a sprinkle shaker."
+    }
+  ]
+}

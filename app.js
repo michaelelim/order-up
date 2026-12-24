@@ -64,51 +64,145 @@ function clearPlayerRecord(code) {
 /* sound                                                               */
 /* ------------------------------------------------------------------ */
 
-let actx = null
-function unlockAudio() {
+/* ------------------------------------------------------------------ */
+/* sound                                                               */
+/* ------------------------------------------------------------------ */
+
+const canOgg = (() => {
+  try { return new Audio().canPlayType('audio/ogg; codecs="vorbis"') !== '' } catch (e) { return false }
+})()
+const AUDIO_EXT = canOgg ? 'ogg' : 'mp3'
+const audioUrl = (kind, file) => `audio/${kind}/${file}.${AUDIO_EXT}`
+
+const MUSIC_TRACKS = {
+  home: { file: 'music_lobby', vol: 0.38 },
+  level0: { file: 'music_level1_ice_cream', vol: 0.38 },
+  level1: { file: 'music_level2_toastie', vol: 0.36 },
+  level2: { file: 'music_level3_pizza', vol: 0.36 }
+}
+const SFX_VOL = {
+  newOrder: 0.8, served: 0.8, walkout: 0.7, burn: 0.75, ready: 0.8,
+  levelStart: 0.75, failed: 0.7, washed: 0.65, washStart: 0.55,
+  passSent: 0.6, passAccepted: 0.7, passDeclined: 0.65, passExpired: 0.55,
+  placed: 0.75, taken: 0.7, bought: 0.7, error: 0.6,
+  uiTap: 0.5, pickup: 0.6, topping: 0.55
+}
+let audioUnlocked = false
+let desiredMusic = ''
+let musicKey = ''
+let musicEl = null
+let musicDuckFactor = 1
+let musicDuckTimer = null
+
+function audioPlay(el, vol) {
   try {
-    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)()
-    if (actx && actx.state === 'suspended') actx.resume()
+    el.volume = Math.max(0, Math.min(1, vol))
+    const p = el.play()
+    if (p && p.catch) p.catch(() => {})
   } catch (e) {}
 }
-function beep(freq, offset = 0, dur = 0.12, type = 'sine', vol = 0.055) {
-  if (!actx) return
-  try {
-    const t0 = actx.currentTime + offset
-    const osc = actx.createOscillator()
-    const gain = actx.createGain()
-    osc.type = type
-    osc.frequency.setValueAtTime(freq, t0)
-    gain.gain.setValueAtTime(0.0001, t0)
-    gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.012)
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
-    osc.connect(gain).connect(actx.destination)
-    osc.start(t0)
-    osc.stop(t0 + dur + 0.03)
-  } catch (e) {}
+
+function fadeAudio(el, to, ms, done) {
+  if (!el) return
+  if (el._fadeTimer) clearInterval(el._fadeTimer)
+  const from = el.volume
+  const t0 = performance.now()
+  el._fadeTimer = setInterval(() => {
+    const t = Math.min(1, (performance.now() - t0) / Math.max(1, ms))
+    try { el.volume = Math.max(0, Math.min(1, from + (to - from) * t)) } catch (e) {}
+    if (t >= 1) {
+      clearInterval(el._fadeTimer)
+      el._fadeTimer = null
+      if (done) done()
+    }
+  }, 35)
 }
-function sfx(type) {
-  switch (type) {
-    case 'newOrder': beep(660, 0, 0.09); beep(880, 0.09, 0.12); break
-    case 'served': beep(660, 0, 0.09); beep(990, 0.09, 0.1); beep(1320, 0.19, 0.2); break
-    case 'walkout': beep(200, 0, 0.18, 'sawtooth', 0.05); beep(150, 0.16, 0.26, 'sawtooth', 0.05); break
-    case 'burn': beep(110, 0, 0.3, 'sawtooth', 0.04); break
-    case 'ready': beep(988, 0, 0.1); beep(1319, 0.11, 0.12); beep(988, 0.25, 0.1); beep(1319, 0.36, 0.24); break
-    case 'levelStart': beep(523, 0, 0.1); beep(659, 0.1, 0.1); beep(784, 0.2, 0.2); break
-    case 'levelComplete': [523, 659, 784, 1047].forEach((f, i) => beep(f, i * 0.12, 0.22)); break
-    case 'failed': [400, 330, 260].forEach((f, i) => beep(f, i * 0.16, 0.22, 'triangle')); break
-    case 'finished': [523, 659, 784, 1047, 1319].forEach((f, i) => beep(f, i * 0.13, 0.3)); break
-    case 'washed': beep(1000, 0, 0.06); beep(1300, 0.07, 0.09); break
-    case 'passSent': beep(600, 0, 0.07); beep(820, 0.07, 0.1); break
-    case 'passAccepted': beep(700, 0, 0.07); beep(1050, 0.07, 0.12); break
-    case 'passDeclined': beep(300, 0, 0.12, 'triangle', 0.045); break
-    case 'passExpired': beep(260, 0, 0.14, 'triangle', 0.04); break
-    case 'placed': beep(330, 0, 0.08, 'triangle'); break
-    case 'taken': beep(520, 0, 0.07, 'triangle'); break
-    case 'washStart': beep(300, 0, 0.1, 'triangle'); break
-    case 'bought': beep(784, 0, 0.08); beep(988, 0.09, 0.1); beep(1319, 0.19, 0.16); break
-    case 'error': beep(220, 0, 0.12, 'square', 0.035); break
+
+function startMusic(key) {
+  const tr = MUSIC_TRACKS[key]
+  if (!tr) return
+  if (musicKey === key && musicEl) return
+  const old = musicEl
+  if (old) fadeAudio(old, 0, 320, () => { try { old.pause() } catch (e) {} })
+  clearTimeout(musicDuckTimer)
+  musicDuckFactor = 1
+  musicKey = key
+  const el = new Audio(audioUrl('music', tr.file))
+  el.loop = true
+  el.preload = 'auto'
+  el.volume = 0
+  el._targetVol = tr.vol
+  musicEl = el
+  audioPlay(el, 0)
+  fadeAudio(el, tr.vol, 420)
+}
+
+function ensureMusic() {
+  if (!audioUnlocked || !desiredMusic) return
+  const tr = MUSIC_TRACKS[desiredMusic]
+  if (!tr) return
+  if (musicKey !== desiredMusic || !musicEl) { startMusic(desiredMusic); return }
+  if (musicEl.paused) {
+    audioPlay(musicEl, musicEl._targetVol ?? tr.vol)
+    if (musicEl.volume < 0.01) fadeAudio(musicEl, musicEl._targetVol ?? tr.vol, 350)
   }
+}
+
+function setMusic(key) {
+  if (!MUSIC_TRACKS[key]) return
+  desiredMusic = key
+  ensureMusic()
+}
+
+function updateMusicFor(snap) {
+  if (!snap) { setMusic('home'); return }
+  if (snap.phase === 'playing') {
+    const idx = Math.max(0, Math.min(2, Number(snap.levelIndex) || 0))
+    setMusic('level' + idx)
+  } else {
+    setMusic('home')
+  }
+}
+
+function duckMusic(ms = 2400, factor = 0.35) {
+  musicDuckFactor = factor
+  if (musicEl) musicEl.volume = (musicEl._targetVol ?? 0.35) * factor
+  clearTimeout(musicDuckTimer)
+  musicDuckTimer = setTimeout(() => {
+    musicDuckFactor = 1
+    if (musicEl) fadeAudio(musicEl, musicEl._targetVol ?? 0.35, 280)
+  }, ms)
+}
+
+function unlockAudio() {
+  audioUnlocked = true
+  ensureMusic()
+}
+
+function playSfx(name) {
+  if (!audioUnlocked) return
+  const vol = SFX_VOL[name]
+  if (vol == null) return
+  try {
+    const el = new Audio(audioUrl('sfx', name))
+    el.preload = 'auto'
+    audioPlay(el, vol)
+  } catch (e) {}
+}
+
+function sfx(type) {
+  if (type === 'levelComplete' || type === 'finished') {
+    if (!audioUnlocked) return
+    try {
+      const el = new Audio(audioUrl('music', 'jingle_victory'))
+      el.preload = 'auto'
+      audioPlay(el, 0.6)
+    } catch (e) {}
+    duckMusic(2600, 0.3)
+    return
+  }
+  if (type === 'passCancelled') type = 'passDeclined'
+  playSfx(type)
 }
 document.addEventListener('pointerdown', unlockAudio, { passive: true })
 
@@ -264,6 +358,7 @@ function renderHome(prefillCode = '', note = '') {
   mode = 'home'
   host = null
   guest = null
+  setMusic('home')
   document.body.classList.remove('in-game')
   ui.viewKey = 'home'
   const params = new URLSearchParams(location.search)
@@ -468,6 +563,7 @@ window.addEventListener('focus', () => {
 function updateHost(force) {
   if (!host) return
   const snap = G.makeSnapshot(host.state)
+  updateMusicFor(snap)
   if (snap.phase !== 'playing') closePassPicker()
   maybeSound(snap)
   let key = 'host-' + snap.phase
@@ -1227,6 +1323,7 @@ function updatePlayer(force) {
   let viewKey = key
   if (snap && snap.players && key !== 'player-playing') viewKey += '|' + (snap.cash || 0) + ':' + (snap.owned || []).join(',')
   if (key !== 'player-playing') closePassPicker()
+  updateMusicFor(snap && snap.players ? snap : null)
   if (snap && snap.players) maybeSound(snap)
   if (ui.viewKey !== viewKey || force) {
     ui.viewKey = viewKey
@@ -1998,6 +2095,9 @@ function dispatchChefAction(act, ds) {
     case 'pass-cancel': msg = { type: 'passCancel' }; break
     default: return
   }
+  if (act === 'takeBase') sfx('pickup')
+  else if (act === 'add' || act === 'finish') sfx('topping')
+  else if (act === 'move') sfx('uiTap')
   if (mode === 'host') hostChefIntent(msg)
   else if (mode === 'player') guestSend(msg)
 }
