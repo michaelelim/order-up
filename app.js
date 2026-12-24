@@ -842,6 +842,7 @@ function minimapHTML(snap, myId, big = false) {
   const zoneLabels = big
     ? { cleaning: 'Cleaning<br>/ Washing', service: 'Service Area', storage: 'Storage / Receiving', prep: 'Food<br>Preparation' }
     : { cleaning: 'Wash', service: 'Service', storage: 'Storage', prep: 'Prep' }
+  const islandMain = hasCook ? (big ? 'Meal Cooking' : `${level.cookIcon || '🍳'} ${esc(level.cookName || 'Cooking')}`) : (big ? 'No Cooking' : 'No Cook')
   const islandSub = hasCook ? cookSub : (big ? `${level.icon || '🍦'} Scoop, top & serve` : `${level.icon || '🍦'} Scoop & serve`)
   const summary = players.map(p => `${p.name} at ${stationName(p.station) || 'bench'}`).join('; ')
   const legend = players.length ? `<div class="km-legend">${players.map(p => `
@@ -904,7 +905,7 @@ function minimapHTML(snap, myId, big = false) {
       </div>` : `
       <div class="km-island ${hasCook ? '' : 'no-cook'}${cells.some(Boolean) ? ' occupied' : ''}">
         ${cells.map((p, i) => cellButton(p, i)).join('')}
-        <div class="km-island-label"><b>${hasCook ? 'Meal Cooking' : 'No Cooking'}</b><span>${islandSub}</span></div>
+        <div class="km-island-label"><b>${islandMain}</b><span>${islandSub}</span></div>
       </div>`}
     </div>
     ${bench.length ? `<div class="km-bench"><span class="km-bench-label">Bench</span>${people(bench)}</div>` : ''}
