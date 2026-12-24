@@ -493,6 +493,13 @@ p { margin: 0; }
 
 .action-panel { display: flex; flex-direction: column; gap: 10px; padding: 15px; }
 .action-panel h3 { font-size: 1.08rem; }
+.action-panel .hint { color: #493223; font-weight: 700; }
+.action-panel .muted { color: #493223; }
+.action-panel .slot-status { color: #493223; }
+.action-panel .slot-num { color: #3f2c20; border-color: #c9ad8a; }
+.action-panel .slot.empty { opacity: 1; background: rgba(255, 248, 238, .8); border-color: #b99a76; }
+.screen.host #host-actions .action-panel { background: rgba(255, 250, 241, .68); }
+.screen.host #host-actions .action-panel .slot { background: rgba(255, 247, 235, .86); }
 .btn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
 .btn.action {
   justify-content: flex-start; min-height: 52px; padding: 10px 13px; font-size: .92rem; font-weight: 800;
