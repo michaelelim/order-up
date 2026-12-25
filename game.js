@@ -244,6 +244,19 @@ export const LEVELS = [makeIceCreamLevel(), makeToastieLevel(), makePizzaLevel()
 /* ------------------------------------------------------------------ */
 
 export function stationById(level, id) { return level?.stations.find(s => s.id === id) || null }
+
+// Storage stays single-file. Once there are at least as many connected chefs as
+// stations, every other station opens up so nobody is left without a spot.
+export function stationCap(state, stationId) {
+  const level = state?.level
+  const st = typeof stationId === 'object' ? stationId : stationById(level, stationId)
+  if (!st) return 0
+  if (st.id === 'storage') return 1
+  const connected = (state.order || []).filter(id => state.players?.[id]?.connected).length
+  const stationCount = level?.stations?.length || 0
+  if (stationCount && connected >= stationCount) return Math.max(st.cap, connected)
+  return st.cap
+}
 export function addDefById(level, id) { return byId(level.addDefs, id) }
 export function finishDefById(level, id) { return byId(level.finishDefs, id) }
 export function baseDefById(level, id) { return byId(level.baseDefs, id) }
@@ -424,7 +437,7 @@ function findFreeStation(state) {
     const st = stationById(state.level, id)
     if (!st) continue
     const count = state.order.filter(pid => state.players[pid]?.station === id).length
-    if (count < st.cap) return id
+    if (count < stationCap(state, st)) return id
   }
   return null
 }
@@ -500,17 +513,27 @@ export function startLevel(state, index) {
     prep: { clean: level.tools.prep, dirty: 0 },
     service: { clean: level.tools.service, dirty: 0 }
   }
-  // seat chefs around the kitchen (round-robin fills every station)
+  // seat chefs around the kitchen (spread one per station once capacity opens)
   const left = {}
-  for (const s of level.stations) left[s.id] = s.cap
+  for (const s of level.stations) left[s.id] = stationCap(state, s)
+  const connectedCount = state.order.filter(id => state.players[id]?.connected).length
+  const spreadSeats = connectedCount >= level.stations.length
+  let cursor = 0
   for (const id of state.order) {
     const p = state.players[id]
     p.held = null
     p.busy = null
     if (!p.connected) { p.station = null; continue }
     let chosen = null
-    for (const sid of level.assignOrder) {
-      if (left[sid] > 0) { chosen = sid; break }
+    if (spreadSeats) {
+      for (let k = 0; k < level.assignOrder.length; k++) {
+        const sid = level.assignOrder[(cursor + k) % level.assignOrder.length]
+        if (left[sid] > 0) { chosen = sid; cursor = (cursor + k + 1) % level.assignOrder.length; break }
+      }
+    } else {
+      for (const sid of level.assignOrder) {
+        if (left[sid] > 0) { chosen = sid; break }
+      }
     }
     p.station = chosen
     if (chosen) left[chosen] -= 1
@@ -616,12 +639,18 @@ export function applyIntent(state, playerId, msg, now = Date.now()) {
 
   switch (msg.type) {
     case 'move': {
+      if (msg.station === 'hallway' || msg.station === 'bench') {
+        if (p.busy) return fail(state, 'Finish washing first.')
+        p.station = null
+        return { ok: true }
+      }
       const st = stationById(level, msg.station)
       if (!st) return fail(state, 'Unknown station.')
       if (p.busy) return fail(state, 'Finish washing first.')
       if (p.station === st.id) return { ok: true }
-      if (occupied(state, st.id) >= st.cap) {
-        return fail(state, `${st.name} is full (${st.cap}/${st.cap}). Try another station.`)
+      const cap = stationCap(state, st)
+      if (occupied(state, st.id) >= cap) {
+        return fail(state, `${st.name} is full (${cap}/${cap}). Try another station.`)
       }
       p.station = st.id
       return { ok: true }

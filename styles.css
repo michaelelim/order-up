@@ -299,7 +299,17 @@ p { margin: 0; }
 .km-chip.mine .km-dot { box-shadow: 0 0 0 2px var(--ink), 0 2px 5px rgba(44, 28, 18, .24); }
 .km-chip b { display: none; font-size: clamp(.56rem, .88vw, .76rem); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: clamp(46px, 5.4vw, 82px); }
 .kitchen-map.big .km-chip b { display: inline; }
-.km-bench { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 7px; font-size: .74rem; font-weight: 700; color: var(--muted); }
+.km-hallway {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%; margin-top: 7px;
+  padding: 4px 8px; border: 1.5px dashed var(--line-strong); border-radius: 10px;
+  background: rgba(255, 253, 249, .78); font: inherit; font-size: .74rem; font-weight: 800;
+  color: #493223; text-align: left; cursor: pointer;
+}
+.km-hallway .km-people { margin-left: auto; }
+.km-hallway:disabled { cursor: default; opacity: .6; }
+.km-hallway:not(:disabled):hover { filter: brightness(.97); }
+.km-hallway.occupied { border-style: solid; border-color: #e5a50a; background: rgba(255, 224, 138, .38); }
+.km-hallway.mine { box-shadow: inset 0 0 0 2px var(--accent); }
 .km-bench-label { text-transform: uppercase; letter-spacing: .06em; font-size: .64rem; font-weight: 800; }
 .km-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; margin-top: 7px; font-size: .72rem; font-weight: 700; color: var(--muted); }
 .km-legend-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -574,7 +584,7 @@ p { margin: 0; }
 .phone-stage {
   position: relative; margin: 4px 0 0; padding-top: 48px; border-radius: 22px; overflow: hidden;
   min-height: clamp(460px, 146vw, 610px);
-  min-height: clamp(330px, calc(100svh - 230px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)), 610px);
+  min-height: clamp(330px, calc(100svh - 246px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)), 610px);
   display: flex; flex-direction: column; justify-content: flex-end;
   background: linear-gradient(160deg, #4a2d1a, #24140b 72%);
   border: 2px solid rgba(44, 28, 18, .22);
@@ -653,9 +663,9 @@ body.in-game { background: var(--bg); }
 .mm-panel .km-dot { width: 13px; height: 13px; font-size: .32rem; border-width: 1.5px; box-shadow: none; }
 .mm-panel .km-chip.mine .km-dot { box-shadow: 0 0 0 1px var(--ink); }
 .mm-panel .km-legend { display: none; }
-.mm-panel .km-bench { font-size: .5rem; gap: 2px; margin-top: 2px; }
-.mm-panel .km-bench-label { display: none; }
-.mm-panel .km-bench .km-chip b { display: none; }
+.mm-panel .km-hallway { font-size: .4rem; gap: 2px; margin-top: 2px; padding: 1px 3px; border-width: 1px; border-radius: 3px; min-height: 14px; }
+.mm-panel .km-hallway .km-bench-label { display: inline; font-size: .4rem; letter-spacing: 0; }
+.mm-panel .km-hallway .km-chip b { display: none; }
 .tickets-panel { margin-bottom: 8px; padding-bottom: 10px !important; }
 .phone-top .tickets-panel { padding-bottom: 10px !important; }
 .phone-top .tickets-panel .tickets { margin: 0 -4px; padding: 0 4px 3px; gap: 6px; }

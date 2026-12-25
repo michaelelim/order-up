@@ -17,7 +17,7 @@
 <script>window.addEventListener("error",e=>{document.getElementById("summary").textContent="ERR: "+e.message+" @"+e.lineno+":"+e.colno; var li=document.createElement("li"); li.textContent=(e.error&&e.error.stack)||e.message; document.getElementById("out").appendChild(li)})</script>
 <ul id="out"></ul>
 <script type="module">
-import * as G from './game.js?v=16'
+import * as G from './game.js?v=17'
 
 const out = []
 let failed = 0
@@ -163,6 +163,34 @@ function seat(st, pid, station) {
   intent(st, 'p1', { type: 'move', station: 'cleaning' })
   eq(st.players['p1'].station, 'cleaning', 'p2 moved to free station')
   ok(intent(st, 'h1', { type: 'move', station: 'prep' }).ok, 'p1 can move to free prep')
+}
+// ---------- adaptive capacity & hallway ----------
+{
+  const st = makePlaying(0, 4) // 4 stations, 4 people: all non-storage stations open up
+  eq(st.level.stations.length, 4, 'ice cream has 4 stations')
+  eq(st.players['h1'].station, 'storage', '4 chefs: host starts at storage')
+  eq(st.players['p1'].station, 'prep', '4 chefs: p1 starts at prep')
+  eq(st.players['p2'].station, 'service', '4 chefs: p2 starts at service')
+  eq(st.players['p3'].station, 'cleaning', '4 chefs: p3 starts at cleaning')
+  ok(intent(st, 'h1', { type: 'move', station: 'prep' }).ok, 'with 4 chefs a second chef can join prep')
+  eq(st.order.filter(id => st.players[id].station === 'prep').length, 2, 'two chefs share prep')
+  ok(intent(st, 'p2', { type: 'move', station: 'storage' }).ok, 'storage accepts one chef after it empties')
+  const blocked = intent(st, 'p3', { type: 'move', station: 'storage' })
+  ok(!blocked.ok, 'storage still holds only one chef')
+  ok(blocked.error.includes('full'), 'storage full error still names the station')
+  ok(intent(st, 'h1', { type: 'move', station: 'service' }).ok, 'first chef can join service')
+  ok(intent(st, 'p1', { type: 'move', station: 'service' }).ok, 'multiple chefs can share service')
+  eq(st.order.filter(id => st.players[id].station === 'service').length, 2, 'two chefs share service')
+  ok(intent(st, 'p2', { type: 'move', station: 'hallway' }).ok, 'can step into the hallway')
+  eq(st.players['p2'].station, null, 'hallway leaves station empty')
+  ok(intent(st, 'p2', { type: 'move', station: 'cleaning' }).ok, 'can return from hallway to a station')
+}
+{
+  const st = makePlaying(0, 3) // 3 people, 4 stations: base capacities still apply
+  ok(!intent(st, 'h1', { type: 'move', station: 'service' }).ok, 'base capacity still limits service below the station count')
+  ok(intent(st, 'h1', { type: 'move', station: 'cleaning' }).ok, 'base capacity still allows one per free station')
+  ok(intent(st, 'h1', { type: 'move', station: 'hallway' }).ok, 'hallway is available at any group size')
+  eq(st.players['h1'].station, null, 'single chef can wait in hallway')
 }
 {
   const st = makePlaying(1, 3)

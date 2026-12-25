@@ -1,6 +1,6 @@
 import qrcode from './vendor/qrcode.mjs'
 import { openRoom, genCode, genId, roomUrl, parseJoinPayload } from './net.js?v=5'
-import * as G from './game.js?v=16'
+import * as G from './game.js?v=17'
 
 const app = document.getElementById('app')
 const toastEl = document.getElementById('toast')
@@ -941,7 +941,7 @@ function minimapHTML(snap, myId, big = false) {
   const players = snap.order.map(id => snap.players[id]).filter(p => p && p.connected)
   const stationName = id => level.stations.find(s => s.id === id)?.name || ''
   const at = id => players.filter(p => p.station === id)
-  const chip = p => `<span class="km-chip ${p.id === myId ? 'mine' : ''}" style="--c:${p.color}" title="${esc(p.name)} · ${esc(stationName(p.station) || 'Bench')}"><i class="km-dot">${esc(initials(p.name))}</i><b>${esc(p.name)}</b></span>`
+  const chip = p => `<span class="km-chip ${p.id === myId ? 'mine' : ''}" style="--c:${p.color}" title="${esc(p.name)} · ${esc(stationName(p.station) || 'Hallway')}"><i class="km-dot">${esc(initials(p.name))}</i><b>${esc(p.name)}</b></span>`
   const people = list => list.map(chip).join('')
   const zoneCls = list => (list.length ? ' occupied' : '') + (list.some(p => p.id === myId) ? ' mine' : '')
   const mapIds = new Set(['cleaning', 'storage', 'service', 'prep', 'cook', 'finish'])
@@ -964,17 +964,23 @@ function minimapHTML(snap, myId, big = false) {
     : { cleaning: 'Wash', service: 'Service', storage: 'Storage', prep: 'Prep' }
   const islandMain = hasCook ? (big ? 'Meal Cooking' : `${level.cookIcon || '🍳'} ${esc(level.cookName || 'Cooking')}`) : (big ? 'No Cooking' : 'No Cook')
   const islandSub = hasCook ? cookSub : (big ? `${level.icon || '🍦'} Scoop, top & serve` : `${level.icon || '🍦'} Scoop & serve`)
-  const summary = players.map(p => `${p.name} at ${stationName(p.station) || 'bench'}`).join('; ')
+  const summary = players.map(p => `${p.name} at ${stationName(p.station) || 'hallway'}`).join('; ')
   const legend = players.length ? `<div class="km-legend">${players.map(p => `
-      <span class="km-legend-item ${p.id === myId ? 'me' : ''}"><i class="km-dot" style="--c:${p.color}">${esc(initials(p.name))}</i><span>${esc(p.name)}${p.id === myId ? ' (you)' : ''}${bench.some(b => b.id === p.id) ? ' · bench' : ''}</span></span>`).join('')}</div>` : ''
+      <span class="km-legend-item ${p.id === myId ? 'me' : ''}"><i class="km-dot" style="--c:${p.color}">${esc(initials(p.name))}</i><span>${esc(p.name)}${p.id === myId ? ' (you)' : ''}${bench.some(b => b.id === p.id) ? ' · hallway' : ''}</span></span>`).join('')}</div>` : ''
   const me = snap.players[myId]
   const outgoingPass = (snap.passes || []).some(x => x.from === myId)
   const canGo = id => {
     const st = level.stations.find(s => s.id === id)
     if (!st || !me || !me.connected || me.busy || outgoingPass) return false
     if (me.station === id) return true
-    return players.filter(p => p.id !== myId && p.station === id).length < st.cap
+    const cap = G.stationCap(snap, st)
+    return players.filter(p => p.id !== myId && p.station === id).length < cap
   }
+  const hallAble = !!(me && me.connected && !me.busy && !outgoingPass)
+  const onHall = !!me && !me.station
+  const hallwayBtn = `<button type="button" class="km-hallway${bench.length ? ' occupied' : ''}${onHall ? ' mine' : ''}${hallAble ? '' : ' map-inactive'}" data-act="move" data-station="hallway" ${hallAble ? '' : 'disabled'} aria-label="Hallway: step away from stations" title="${hallAble ? 'Step into the hallway (no station)' : 'Finish washing first'}"${onHall ? ' aria-current="location"' : ''}>
+      <span class="km-bench-label">🚪 Hallway</span><span class="km-people">${people(bench)}</span>
+    </button>`
   const zoneButton = (id, cls, label) => {
     const able = canGo(id)
     const name = stationName(id)
@@ -1028,7 +1034,7 @@ function minimapHTML(snap, myId, big = false) {
         <div class="km-island-label"><b>${islandMain}</b><span>${islandSub}</span></div>
       </div>`}
     </div>
-    ${bench.length ? `<div class="km-bench"><span class="km-bench-label">Bench</span>${people(bench)}</div>` : ''}
+    ${hallwayBtn}
     ${legend}
   </div>`
 }
@@ -1632,12 +1638,13 @@ function stationsHTML(snap, p) {
   return lv.stations.map(st => {
     const here = snap.order.filter(id => snap.players[id]?.connected && snap.players[id].station === st.id)
     const cur = p.station === st.id
-    const full = !cur && here.length >= st.cap
+    const cap = G.stationCap(snap, st)
+    const full = !cur && here.length >= cap
     return `
       <button class="loc-btn ${cur ? 'active' : ''} ${full ? 'full' : ''}" data-act="move" data-station="${st.id}" ${full || p.busy ? 'disabled' : ''}>
         <span class="loc-ico">${st.icon}</span>
         <span class="loc-name">${esc(st.name)}</span>
-        <span class="loc-cap">${cur ? 'You are here' : full ? 'Full' : `${here.length}/${st.cap}`}</span>
+        <span class="loc-cap">${cur ? 'You are here' : full ? 'Full' : `${here.length}/${cap}`}</span>
       </button>`
   }).join('')
 }
@@ -1793,7 +1800,7 @@ function actionsHTML(snap, p, showPasses = true) {
   const passCards = showPasses ? incomingPassesHTML(snap, p) : ''
   if (p.busy) return passCards + busyCardHTML(p)
   if (!p.station) {
-    return passCards + actionShell('👨‍🍳 Pick a station', `<p class="hint">Tap one of the location buttons above to start working. Each station fits a set number of chefs.</p>`)
+    return passCards + actionShell('🚪 You are in the hallway', `<p class="hint">You are off station for now. Tap a station on the map when you want to jump back in.</p>`)
   }
   const st = lv.stations.find(s => s.id === p.station)
   if (!st) return passCards + actionShell('Pick a station', `<p class="hint">Choose where to work above.</p>`)
